@@ -207,7 +207,7 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
 .work-year{ width:56px; flex-shrink:0; font-family:var(--f-heading); font-size:14px; color:var(--muted); }
 .work-thumb{ width:200px; aspect-ratio:4/3; flex-shrink:0; overflow:hidden; border-radius:4px; background:#efece5; }
 .work-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; transition:transform .4s ease; }
-.work-row:hover .work-thumb :is(img,video){ transform:scale(1.04); }
+@media (hover:hover){ .work-row:hover .work-thumb :is(img,video){ transform:scale(1.04); } }
 .work-title-wrap{ flex:1; min-width:0; }
 .work-title{ font-size:21px; margin-bottom:4px; }
 .work-meta{ color:var(--muted); font-size:13px; }
@@ -277,7 +277,7 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
   overflow:hidden; cursor:pointer; background:#efece5;
 }
 .matrix-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; transition:transform .3s ease; }
-.matrix-thumb:hover :is(img,video){ transform:scale(1.08); }
+@media (hover:hover){ .matrix-thumb:hover :is(img,video){ transform:scale(1.08); } }
 .matrix-thumb .placeholder{ font-size:0; }
 .matrix-thumb-caption{
   position:absolute; inset:0;
@@ -325,7 +325,7 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
   border-radius:6px; margin-bottom:16px; background:#efece5;
 }
 .card-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; transition:transform .4s ease; }
-.card:hover .card-thumb :is(img,video){ transform:scale(1.03); }
+@media (hover:hover){ .card:hover .card-thumb :is(img,video){ transform:scale(1.03); } }
 .placeholder{
   width:100%; height:100%; display:flex; align-items:center; justify-content:center;
   color:var(--muted); font-size:13px; background:#efece5; text-align:center; padding:10px;
@@ -559,7 +559,7 @@ body.preview-mode{ padding-top:30px; }
   width:100%; height:auto; display:block;
   transition:transform .4s ease;
 }
-.gallery-item:hover :is(img,video){ transform:scale(1.045); }
+@media (hover:hover){ .gallery-item:hover :is(img,video){ transform:scale(1.045); } }
 .gallery-item.large :is(img,video){ aspect-ratio: 3 / 4; object-fit:cover; }
 .gallery-item.small :is(img,video){ aspect-ratio: 4 / 3; object-fit:cover; }
 /* wide：給橫式照片使用。維持跟 large/small 一樣的單欄寬度，只是比例較扁（3:2），
@@ -635,7 +635,7 @@ body.preview-mode{ padding-top:30px; }
   width:100%; height:100%; display:block;
   transition:transform .4s ease;
 }
-.drawing-item:hover :is(img,video){ transform:scale(1.045); }
+@media (hover:hover){ .drawing-item:hover :is(img,video){ transform:scale(1.045); } }
 .drawing-item.large :is(img,video){ aspect-ratio: 3 / 2; object-fit:cover; }
 .drawing-item.small :is(img,video){ aspect-ratio: 16 / 9; object-fit:cover; }
 .drawing-item.tiny :is(img,video){ aspect-ratio: 2 / 1; object-fit:cover; }
@@ -965,8 +965,30 @@ const app = document.getElementById("app");
 /* 圖片不再等到「捲到附近」才開始下載（慢網路下會看到一片空白，要等一下才出現）：
    頁面一畫好就把頁面上所有圖片都改成立刻載入，畫面內的瀏覽器會自動優先處理，
    其餘的在背景一張一張補齊，等使用者往下滑的時候多半已經載好了。 */
+const WARM_CONCURRENCY = 3;
+let warmQueue = [], warmActive = 0;
 function warmLazyImages(root){
-  root.querySelectorAll('img[loading="lazy"]').forEach(img => { img.loading = "eager"; });
+  // 省流量模式／很慢的網路：維持瀏覽器原生的「滑到附近才載入」
+  const c = navigator.connection;
+  if(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ""))) return;
+  root.querySelectorAll('img[loading="lazy"]').forEach(img => {
+    if(!img._warm){ img._warm = true; warmQueue.push(img); }
+  });
+  pumpWarm();
+}
+function pumpWarm(){
+  while(warmActive < WARM_CONCURRENCY && warmQueue.length){
+    const img = warmQueue.shift();
+    if(!img.isConnected || img.loading !== "lazy") continue;
+    warmActive++;
+    let finished = false;
+    const done = () => { if(finished) return; finished = true; clearTimeout(timer); warmActive--; pumpWarm(); };
+    const timer = setTimeout(done, 8000); // 換頁後圖片被拿掉、永遠不會觸發 load 時，不要卡住佇列
+    img.addEventListener("load", done, { once: true });
+    img.addEventListener("error", done, { once: true });
+    img.loading = "eager";
+    if(img.complete) done();
+  }
 }
 new MutationObserver(() => { observeInlineVideos(app); warmLazyImages(app); }).observe(app, { childList: true, subtree: true });
 document.getElementById("footerYear").textContent = new Date().getFullYear();
@@ -1577,7 +1599,7 @@ function layoutDenseGallery(grid, columnCount){
     });
     return changed;
   }
-  function settle(){
+  function settleNow(){
     if(grid._laying) return;
     grid._laying = true;
     try{
@@ -1591,9 +1613,12 @@ function layoutDenseGallery(grid, columnCount){
       grid._laying = false;
     }
   }
+  // 載入中的每張圖都會要求重排；合併起來，連續到達的只做一次
+  let settleTimer = null;
+  const settle = () => { clearTimeout(settleTimer); settleTimer = setTimeout(settleNow, 90); };
   grid._settle = settle;
-  settle();
-  requestAnimationFrame(() => grid._settle && grid._settle());
+  settleNow();
+  requestAnimationFrame(settle);
   // 全幅／沒有固定比例的照片要等圖片載入完才知道高度，載入後重新排一次
   items.forEach(it => {
     const img = it.querySelector("img");
@@ -1685,7 +1710,12 @@ function setupDescCollapse(){
   }
 }
 
-window.addEventListener("resize", debounce(() => { refreshMasonry(); setupDescCollapse(); }, 150));
+let lastLayoutWidth = window.innerWidth;
+window.addEventListener("resize", debounce(() => {
+  if(window.innerWidth === lastLayoutWidth) return; // 只有高度變（手機網址列收合）不用重排
+  lastLayoutWidth = window.innerWidth;
+  refreshMasonry(); setupDescCollapse();
+}, 150));
 
 /* ---------------- 專欄報導版型（layout: "article"）----------------
    仿 ArchDaily 專欄式頁面：單欄閱讀寬度、圖文交錯。資料欄位完全沿用現有的
