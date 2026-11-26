@@ -759,6 +759,22 @@ body.preview-mode{ padding-top:30px; }
   pointer-events:none;
 }
 .pdf-flipbook .flip-page.pending canvas{ opacity:0; }
+/* 放大檢視：手機的書頁本來就小，可以雙指縮放、單指拖曳移動；放大時暫停翻頁手勢 */
+.pdf-flipbook-wrap{ touch-action:none; }
+.pdf-flipbook{ transform-origin:50% 50%; will-change:transform; }
+.pdf-zoom-btn{
+  position:absolute; top:6px; right:6px; z-index:14; width:40px; height:40px; border-radius:50%;
+  border:none; background:rgba(255,255,255,0.16); color:#fff; font-size:20px; line-height:1; cursor:pointer;
+  display:none; align-items:center; justify-content:center;
+}
+.lightbox-pdf-viewer .pdf-zoom-btn{ display:flex; }
+.lightbox-pdf-viewer[style*="display: none"] .pdf-zoom-btn{ display:none; }
+.pdf-zoom-btn:hover{ background:rgba(255,255,255,0.28); }
+.pdf-zoom-hint{
+  position:absolute; left:50%; bottom:6px; transform:translateX(-50%); z-index:14; display:none;
+  background:rgba(0,0,0,0.6); color:#fff; font-size:12px; padding:4px 12px; border-radius:12px; white-space:nowrap; pointer-events:none;
+}
+.lightbox-pdf-viewer.zoomed .pdf-zoom-hint{ display:block; }
 .lightbox-pdf-loading{
   display:none; position:absolute; color:rgba(255,255,255,0.85);
   font-size:13px; letter-spacing:0.04em; font-family:var(--f-heading);
@@ -906,6 +922,8 @@ body.preview-mode{ padding-top:30px; }
     <div class="pdf-flipbook-wrap" id="pdfFlipbookWrap">
       <div class="pdf-flipbook" id="pdfFlipbook"></div>
     </div>
+    <button type="button" class="pdf-zoom-btn" id="pdfZoomBtn" aria-label="放大／還原" title="放大書頁">⤢</button>
+    <div class="pdf-zoom-hint" id="pdfZoomHint">單指拖曳移動・雙指縮放・按右上角 ⤡ 或連點兩下還原</div>
     <div class="lightbox-pdf-loading" id="lightboxPdfLoading">載入中…</div>
     <div class="lightbox-pdf-error" id="lightboxPdfError">
       PDF 暫時無法預覽。<br>
@@ -2274,6 +2292,7 @@ async function rebuildPdfFlipbookForViewport(){
   if(pdfLastLandscape === k.land && Math.abs(pdfLastWidth - k.w) < 40) return;
   pdfLastLandscape = k.land; pdfLastWidth = k.w;
   const keep = pdfCurrentPage || 1;
+  resetPdfZoom();
   const newId = ++pdfLoadId;        // 舊的背景補畫迴圈與進行中的渲染會因此停止
   destroyPdfFlip();
   try{
@@ -2286,7 +2305,100 @@ async function rebuildPdfFlipbookForViewport(){
 window.addEventListener("resize", () => { clearTimeout(pdfRebuildTimer); pdfRebuildTimer = setTimeout(rebuildPdfFlipbookForViewport, 300); });
 window.addEventListener("orientationchange", () => { clearTimeout(pdfRebuildTimer); pdfRebuildTimer = setTimeout(rebuildPdfFlipbookForViewport, 450); });
 
+/* ---------------- 翻書放大／平移 ----------------
+   pdfZoom.s = 縮放倍率（1＝不放大），x／y = 平移（像素）。放大時用「捕獲階段」攔下觸控／滑鼠事件，
+   不讓 StPageFlip 看到，這樣拖曳是移動畫面而不是翻頁；回到 1 倍就恢復翻頁。 */
+const PDF_ZOOM_MAX = 5, PDF_ZOOM_BUTTON = 2.4;
+const pdfZoom = { s: 1, x: 0, y: 0 };
+const pdfZoomBtnEl = document.getElementById("pdfZoomBtn");
+function applyPdfZoom(){
+  const el = pdfFlipbookEl;
+  const s = pdfZoom.s;
+  if(s <= 1.001){ pdfZoom.s = 1; pdfZoom.x = pdfZoom.y = 0; el.style.transform = ""; }
+  else {
+    // 平移範圍：放大後的書頁邊緣不要拖到超出可視範圍太多
+    const w = el.offsetWidth, hh = el.offsetHeight;
+    const maxX = Math.max(0, (w * s - w) / 2 + 20), maxY = Math.max(0, (hh * s - hh) / 2 + 20);
+    pdfZoom.x = Math.max(-maxX, Math.min(maxX, pdfZoom.x));
+    pdfZoom.y = Math.max(-maxY, Math.min(maxY, pdfZoom.y));
+    el.style.transform = "translate(" + pdfZoom.x + "px," + pdfZoom.y + "px) scale(" + s + ")";
+  }
+  lightboxPdfViewerEl.classList.toggle("zoomed", pdfZoom.s > 1);
+  pdfZoomBtnEl.textContent = pdfZoom.s > 1 ? "⤡" : "⤢";
+  pdfZoomBtnEl.title = pdfZoom.s > 1 ? "還原" : "放大書頁";
+}
+function resetPdfZoom(){ pdfZoom.s = 1; pdfZoom.x = pdfZoom.y = 0; applyPdfZoom(); }
+function zoomPdfAt(newS, cx, cy){
+  // 以 (cx,cy)（相對於翻書容器中心的座標）為不動點縮放
+  const k = newS / pdfZoom.s;
+  pdfZoom.x = cx - (cx - pdfZoom.x) * k;
+  pdfZoom.y = cy - (cy - pdfZoom.y) * k;
+  pdfZoom.s = Math.max(1, Math.min(PDF_ZOOM_MAX, newS));
+  applyPdfZoom();
+}
+(function bindPdfZoomGestures(){
+  const wrap = pdfFlipbookWrapEl;
+  const center = () => { const r = wrap.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  let g = null, lastTap = 0;
+  const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  const mid = (a, b) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+  wrap.addEventListener("touchstart", (e) => {
+    if(e.touches.length >= 2){
+      e.stopPropagation(); e.preventDefault();
+      const c = center(), m = mid(e.touches[0], e.touches[1]);
+      g = { mode: "pinch", d0: dist(e.touches[0], e.touches[1]), s0: pdfZoom.s, mx: m.x - c.x, my: m.y - c.y, x0: pdfZoom.x, y0: pdfZoom.y };
+    } else if(pdfZoom.s > 1){
+      e.stopPropagation(); e.preventDefault();
+      const now = Date.now();
+      if(now - lastTap < 320){ resetPdfZoom(); g = { mode: "none" }; lastTap = 0; return; }   // 這次觸控的 touchend 也要攔下，不然會被當成點擊去翻頁   // 連點兩下還原
+      lastTap = now;
+      g = { mode: "pan", px: e.touches[0].clientX, py: e.touches[0].clientY, x0: pdfZoom.x, y0: pdfZoom.y };
+    }
+  }, { capture: true, passive: false });
+  wrap.addEventListener("touchmove", (e) => {
+    if(!g) return;
+    e.stopPropagation(); e.preventDefault();
+    if(g.mode === "pinch" && e.touches.length >= 2){
+      const m = mid(e.touches[0], e.touches[1]), c = center();
+      const ns = Math.max(1, Math.min(PDF_ZOOM_MAX, g.s0 * dist(e.touches[0], e.touches[1]) / g.d0));
+      // 以兩指起始中點為不動點縮放，再加上兩指中點的移動
+      const k = ns / g.s0;
+      pdfZoom.s = ns;
+      pdfZoom.x = g.mx - (g.mx - g.x0) * k + ((m.x - c.x) - g.mx);
+      pdfZoom.y = g.my - (g.my - g.y0) * k + ((m.y - c.y) - g.my);
+      applyPdfZoom();
+    } else if(g.mode === "pan" && e.touches.length === 1){
+      pdfZoom.x = g.x0 + (e.touches[0].clientX - g.px);
+      pdfZoom.y = g.y0 + (e.touches[0].clientY - g.py);
+      applyPdfZoom();
+    }
+  }, { capture: true, passive: false });
+  wrap.addEventListener("touchend", (e) => {
+    if(!g) return;
+    e.stopPropagation();
+    if(e.touches.length === 0){ g = null; if(pdfZoom.s < 1.05) resetPdfZoom(); }
+    else if(e.touches.length === 1 && pdfZoom.s > 1){ g = { mode: "pan", px: e.touches[0].clientX, py: e.touches[0].clientY, x0: pdfZoom.x, y0: pdfZoom.y }; }
+  }, { capture: true });
+  // 滑鼠（桌機）：放大後拖曳移動；Ctrl＋滾輪縮放
+  let md = null;
+  wrap.addEventListener("mousedown", (e) => {
+    if(pdfZoom.s <= 1) return;
+    e.stopPropagation(); e.preventDefault();
+    md = { px: e.clientX, py: e.clientY, x0: pdfZoom.x, y0: pdfZoom.y };
+  }, { capture: true });
+  window.addEventListener("mousemove", (e) => { if(!md) return; pdfZoom.x = md.x0 + e.clientX - md.px; pdfZoom.y = md.y0 + e.clientY - md.py; applyPdfZoom(); });
+  window.addEventListener("mouseup", () => { md = null; });
+  wrap.addEventListener("wheel", (e) => {
+    if(!e.ctrlKey) return;
+    e.preventDefault();
+    const c = center();
+    zoomPdfAt(pdfZoom.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - c.x, e.clientY - c.y);
+  }, { passive: false });
+  pdfZoomBtnEl.addEventListener("click", () => { if(pdfZoom.s > 1) resetPdfZoom(); else zoomPdfAt(PDF_ZOOM_BUTTON, 0, 0); });
+})();
+
 function resetPdfViewer(){
+  resetPdfZoom();
   pdfDoc = null;
   pdfLoadId++;
   destroyPdfFlip();
@@ -2516,6 +2628,7 @@ async function buildPdfFlipbook(loadId){
 
   pdfFlip.on("flip", (e) => {
     pdfCurrentPage = e.data + 1;
+    resetPdfZoom();
     updateLightboxNav();
     renderPdfPagesAround(pdfCurrentPage, loadId);
     trimPdfPagesFarFrom(pdfCurrentPage);
@@ -2598,7 +2711,7 @@ async function renderPdfPageInto(pageEl, num, loadId){
     const viewport = page.getViewport({ scale: fitScale });
     let outputScale = Math.max(window.devicePixelRatio || 1, 1) * 2;
     // 單頁畫布上限：桌機約 800 萬像素、手機約 200 萬像素（手機顯示的頁面本來就很小，超過看不出差別）
-    const maxPixels = PDF_IS_MOBILE ? 2.0e6 : 8.0e6;
+    const maxPixels = PDF_IS_MOBILE ? 2.8e6 : 8.0e6;
     const wantPixels = viewport.width * viewport.height * outputScale * outputScale;
     if(wantPixels > maxPixels) outputScale *= Math.sqrt(maxPixels / wantPixels);
 
@@ -2636,6 +2749,7 @@ function renderPdfPagesAround(centerPage, loadId){
 function jumpToPdfPageInstant(num){
   const target = Math.min(Math.max(num, 1), pdfPageCount || 1);
   pdfCurrentPage = target;
+  resetPdfZoom();
   lightboxCounterEl.textContent = pdfPageCount ? `${pdfCurrentPage} / ${pdfPageCount}` : "";
   if(pdfFlip) pdfFlip.turnToPage(target - 1);
   renderPdfPagesAround(target, pdfLoadId);
@@ -2644,7 +2758,7 @@ function jumpToPdfPageInstant(num){
 function lightboxPrev(){
   const item = lightboxImages[lightboxIndex];
   if(item.type === "pdf"){
-    if(pdfFlip && pdfPageCount > 1) pdfFlip.flipPrev();
+    if(pdfFlip && pdfPageCount > 1){ resetPdfZoom(); pdfFlip.flipPrev(); }
     return;
   }
   const newIndex = (lightboxIndex - 1 + lightboxImages.length) % lightboxImages.length;
@@ -2654,7 +2768,7 @@ function lightboxPrev(){
 function lightboxNext(){
   const item = lightboxImages[lightboxIndex];
   if(item.type === "pdf"){
-    if(pdfFlip && pdfPageCount > 1) pdfFlip.flipNext();
+    if(pdfFlip && pdfPageCount > 1){ resetPdfZoom(); pdfFlip.flipNext(); }
     return;
   }
   const newIndex = (lightboxIndex + 1) % lightboxImages.length;
