@@ -2396,6 +2396,8 @@ async function loadPdfDocument(src){
   }
   try{
     // encodeURI 避免路徑中的中文檔名或空白造成讀取失敗
+    // 這幾份 PDF 是「線性化」的（第一頁的資料排在檔案最前面），用預設的串流讀取，
+    // 第一頁最快出現。（試過改成只用 Range 請求：背景下載少很多，但第一頁慢了一倍以上，所以不採用。）
     const doc = await pdfjsLib.getDocument(encodeURI(src)).promise;
     if(loadId !== pdfLoadId) return; // 使用者已切換到別的項目
     pdfDoc = doc;
@@ -2469,6 +2471,7 @@ async function buildPdfFlipbook(loadId){
     pdfCurrentPage = e.data + 1;
     updateLightboxNav();
     renderPdfPagesAround(pdfCurrentPage, loadId);
+    trimPdfPagesFarFrom(pdfCurrentPage);
   });
   // "flip" 事件要等翻頁動畫完全播完才會觸發，若只靠它才開始畫下一頁，
   // 畫面就會變成「動畫翻完了、內容才跳出來」。這裡改聽 StPageFlip 內部
@@ -2487,7 +2490,39 @@ async function buildPdfFlipbook(loadId){
   renderPdfPagesProgressively(loadId);
 }
 
+const PDF_IS_MOBILE = window.matchMedia("(max-width: 900px), (pointer: coarse)").matches;
+/* 手機一次只保留目前頁面前後這一小段畫好的頁，離得很遠的把畫布縮回最小、釋放記憶體；
+   往回翻或拖滑桿過去時再重畫。桌機維持原本「背景把全部畫完」的做法。 */
+const PDF_KEEP_AHEAD = 8, PDF_KEEP_BEHIND = 4;
+function trimPdfPagesFarFrom(centerPage){
+  if(!PDF_IS_MOBILE) return;
+  pdfFlipbookEl.querySelectorAll('.flip-page[data-rendered="1"]').forEach(el => {
+    const n = parseInt(el.dataset.pageNum, 10);
+    if(n < centerPage - PDF_KEEP_BEHIND - 4 || n > centerPage + PDF_KEEP_AHEAD + 4){
+      const c = el.querySelector("canvas");
+      if(c){ c.width = 1; c.height = 1; }
+      el.dataset.rendered = "0";
+      el.classList.add("pending");
+    }
+  });
+}
+
+/* 手機：只在背景補畫「目前頁前 4 頁～後 8 頁」，畫完就等著；使用者翻頁後再接著補畫新的範圍 */
+async function renderPdfPagesNearCurrent(loadId){
+  while(loadId === pdfLoadId){
+    const cur = pdfCurrentPage || 1;
+    let target = null;
+    for(let n = Math.max(1, cur - 1); n <= Math.min(pdfPageCount, cur + PDF_KEEP_AHEAD) && !target; n++){
+      const el = pdfFlipbookEl.querySelector('.flip-page[data-page-num="' + n + '"]');
+      if(el && el.dataset.rendered !== "1" && el.dataset.rendering !== "1" && el.dataset.failed !== "1") target = { el, n };
+    }
+    if(target) await renderPdfPageInto(target.el, target.n, loadId);
+    else await new Promise(r => setTimeout(r, 500));
+  }
+}
+
 async function renderPdfPagesProgressively(loadId){
+  if(PDF_IS_MOBILE) return renderPdfPagesNearCurrent(loadId);
   for(let num = 1; num <= pdfPageCount; num++){
     if(loadId !== pdfLoadId) return;
     const pageEl = pdfFlipbookEl.querySelector(`.flip-page[data-page-num="${num}"]`);
@@ -2513,8 +2548,12 @@ async function renderPdfPageInto(pageEl, num, loadId){
     // 建築線稿常有很多密集的細線，用一般螢幕解析度渲染會讓線條糊成一片。
     // 這裡刻意把「畫布實際像素」拉高到遠超過螢幕顯示尺寸（至少 2 倍，
     // Retina 螢幕再加倍），瀏覽器縮小顯示時線條才會維持銳利、不會擠在一起。
-    const outputScale = Math.max(window.devicePixelRatio || 1, 1) * 2;
     const viewport = page.getViewport({ scale: fitScale });
+    let outputScale = Math.max(window.devicePixelRatio || 1, 1) * 2;
+    // 單頁畫布上限：桌機約 800 萬像素、手機約 200 萬像素（手機顯示的頁面本來就很小，超過看不出差別）
+    const maxPixels = PDF_IS_MOBILE ? 2.0e6 : 8.0e6;
+    const wantPixels = viewport.width * viewport.height * outputScale * outputScale;
+    if(wantPixels > maxPixels) outputScale *= Math.sqrt(maxPixels / wantPixels);
 
     const canvas = pageEl.querySelector("canvas");
     canvas.width = Math.floor(viewport.width * outputScale);
@@ -2527,6 +2566,7 @@ async function renderPdfPageInto(pageEl, num, loadId){
     pageEl.dataset.rendered = "1";
     pageEl.classList.remove("pending");
   }catch(err){
+    pageEl.dataset.failed = "1"; // 手機的背景補畫迴圈不要一直重試同一頁
     console.warn("PDF 頁面渲染失敗：", err);
   }finally{
     pageEl.dataset.rendering = "0";
