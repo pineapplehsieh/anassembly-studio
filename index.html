@@ -228,6 +228,13 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
 
 /* header */
 .site-header{ padding:36px 0 20px; }
+/* 手機橫放（高度很矮）：頁首縮小，首頁大圖剛好填滿一個畫面 */
+@media (max-height:520px) and (orientation:landscape){
+  .site-header{ padding:12px 0 8px; }
+  .home-hero{ height:calc(100vh - 52px); height:calc(100svh - 52px); min-height:280px; }
+  .detail{ padding-top:14px; }
+  .back-link{ margin-bottom:14px; }
+}
 .header-row{ display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:16px; }
 .site-title{ font-size:22px; font-family:var(--f-heading); font-weight:700; }
 .nav-links{ display:flex; gap:28px; font-size:14px; color:var(--muted); }
@@ -738,6 +745,9 @@ body.preview-mode{ padding-top:30px; }
   user-select:none;
 }
 .pdf-flipbook{
+  /* 明確給翻書容器「可用的整個高度與寬度」：StPageFlip 的 stretch 模式要靠容器大小來縮放，
+     沒有高度的話橫放時書頁會比螢幕還高、被切掉 */
+  width:100%; height:100%;
   filter:drop-shadow(0 20px 46px rgba(0,0,0,0.5));
 }
 .pdf-flipbook .flip-page{
@@ -791,6 +801,18 @@ body.preview-mode{ padding-top:30px; }
 }
 @media (max-width:600px){
   .lightbox-pdf-slider{ bottom:44px; width:min(78vw, 320px); }
+}
+/* 手機橫放（螢幕高度很矮）：翻書盡量用滿整個高度；頁碼與滑桿縮到最下方一條，不蓋到書頁 */
+@media (max-height:520px) and (orientation:landscape){
+  .lightbox-overlay{ padding:6px 8px; }
+  .lightbox-close{ top:6px; right:10px; font-size:26px; }
+  .lightbox-pdf-viewer{ width:min(96vw, 1400px); height:calc(100vh - 40px); height:calc(100dvh - 40px); }
+  .lightbox-pdf-slider{ bottom:10px; width:min(46vw, 420px); }
+  .lightbox-counter{ bottom:8px; left:16px; transform:none; font-size:12px; }
+  .lightbox-nav{ width:38px; height:38px; font-size:22px; }
+  .lightbox-prev{ left:8px; } .lightbox-next{ right:8px; }
+  .lightbox-zoom-hint{ display:none; }
+  .lightbox-img-viewer, .lightbox-img-scroller{ max-height:100%; }
 }
 @media (max-width:600px){
   .lightbox-overlay{ padding:16px; }
@@ -2240,6 +2262,30 @@ function destroyPdfFlip(){
   pdfFlipbookEl.innerHTML = "";
 }
 
+/* 手機轉向（直放↔橫放）或視窗寬度大改時，翻書要依新的可用空間重新算頁面大小。
+   只看「方向」與「寬度」的變化：手機捲動時網址列收放造成的高度小變動不處理。 */
+let pdfLastLandscape = null, pdfLastWidth = 0, pdfRebuildTimer = null;
+function pdfViewportKey(){
+  return { land: window.innerWidth > window.innerHeight, w: window.innerWidth };
+}
+async function rebuildPdfFlipbookForViewport(){
+  if(!pdfDoc || !lightboxEl.classList.contains("active")) return;
+  const k = pdfViewportKey();
+  if(pdfLastLandscape === k.land && Math.abs(pdfLastWidth - k.w) < 40) return;
+  pdfLastLandscape = k.land; pdfLastWidth = k.w;
+  const keep = pdfCurrentPage || 1;
+  const newId = ++pdfLoadId;        // 舊的背景補畫迴圈與進行中的渲染會因此停止
+  destroyPdfFlip();
+  try{
+    await buildPdfFlipbook(newId);
+    if(newId !== pdfLoadId) return;
+    if(keep > 1 && pdfFlip){ pdfFlip.turnToPage(keep - 1); pdfCurrentPage = keep; renderPdfPagesAround(keep, newId); }
+    updateLightboxNav();
+  }catch(err){ console.warn("翻書重建失敗：", err); }
+}
+window.addEventListener("resize", () => { clearTimeout(pdfRebuildTimer); pdfRebuildTimer = setTimeout(rebuildPdfFlipbookForViewport, 300); });
+window.addEventListener("orientationchange", () => { clearTimeout(pdfRebuildTimer); pdfRebuildTimer = setTimeout(rebuildPdfFlipbookForViewport, 450); });
+
 function resetPdfViewer(){
   pdfDoc = null;
   pdfLoadId++;
@@ -2402,6 +2448,7 @@ async function loadPdfDocument(src){
     if(loadId !== pdfLoadId) return; // 使用者已切換到別的項目
     pdfDoc = doc;
     pdfPageCount = doc.numPages;
+    { const k = pdfViewportKey(); pdfLastLandscape = k.land; pdfLastWidth = k.w; }
     await buildPdfFlipbook(loadId);
     if(loadId !== pdfLoadId) return;
     lightboxPdfViewerEl.classList.remove("loading");
