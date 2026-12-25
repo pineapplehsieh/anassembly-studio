@@ -14,6 +14,7 @@ on:
       - "thumbs/**"
       - "**/*.pdf"
       - ".github/scripts/optimize-media.js"
+      - ".github/workflows/optimize-media.yml"
   workflow_dispatch:
 
 permissions:
@@ -40,7 +41,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qpdf
           find . -type f -iname '*.pdf' -not -path './.git/*' -not -path './node_modules/*' -print0 | while IFS= read -r -d '' f; do
-            if qpdf --check-linearization "$f" >/dev/null 2>&1; then
+            # 注意：qpdf --check-linearization 遇到「根本沒做過快速網頁檢視」的檔案也會回報成功（結束代碼 0），
+            # 所以要看輸出裡有沒有 "no linearization errors" 才算已經轉好。
+            if qpdf --check-linearization "$f" 2>&1 | grep -q "no linearization errors"; then
               echo "已經是快速網頁檢視：$f"
               continue
             fi
@@ -50,7 +53,7 @@ jobs:
             if [ "$code" -ne 0 ] && [ "$code" -ne 3 ]; then
               echo "::warning::略過（qpdf 失敗，代碼 $code）：$f"; rm -f "$tmp"; continue
             fi
-            if ! qpdf --check-linearization "$tmp" >/dev/null 2>&1; then
+            if ! qpdf --check-linearization "$tmp" 2>&1 | grep -q "no linearization errors"; then
               echo "::warning::略過（轉換後檢查沒過）：$f"; rm -f "$tmp"; continue
             fi
             before=$(stat -c%s "$f"); after=$(stat -c%s "$tmp")
