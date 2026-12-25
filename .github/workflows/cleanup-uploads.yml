@@ -33,11 +33,23 @@ jobs:
           GRACE_DAYS: "7"
         run: node .github/scripts/cleanup-uploads.js
 
+      # 刪掉檔案之後順便跑一次圖片最佳化：補上漏掉的 AVIF、更新 content/media.json、清掉多餘的副本
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run == false
+        with:
+          node-version: 20
+
+      - name: Refresh media manifest
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run == false
+        run: |
+          npm i --no-save sharp thumbhash
+          node .github/scripts/optimize-media.js
+
       - name: Commit deletions
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A uploads thumbs
+          git add -A uploads thumbs content/media.json .github/media-state.json
           if git diff --cached --quiet; then
             echo "Nothing to clean."
           else

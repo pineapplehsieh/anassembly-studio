@@ -332,6 +332,14 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
   border-radius:6px; margin-bottom:16px; background:#efece5;
 }
 .card-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; transition:transform .4s ease; }
+/* ThumbHash 模糊縮影墊在圖片後面（圖片載入完成就由 JS 拿掉） */
+img[data-th]{ background-size:cover; background-position:center; }
+/* 換頁轉場（View Transitions）：整頁淡入淡出，作品卡片的封面圖會平滑放大成內頁主視覺（反之亦然）。
+   不支援的瀏覽器完全不受影響；系統設定「減少動態效果」時不播。 */
+::view-transition-old(root), ::view-transition-new(root){ animation-duration:.24s; animation-timing-function:ease; }
+::view-transition-group(vt-cover){ animation-duration:.45s; animation-timing-function:cubic-bezier(.2,.7,.2,1); }
+::view-transition-old(vt-cover), ::view-transition-new(vt-cover){ width:100%; height:100%; object-fit:cover; }
+@media (prefers-reduced-motion:reduce){ ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*){ animation:none !important; } }
 @media (hover:hover){ .card:hover .card-thumb :is(img,video){ transform:scale(1.03); } }
 .placeholder{
   width:100%; height:100%; display:flex; align-items:center; justify-content:center;
@@ -971,6 +979,9 @@ function isPublished(p){ return !p || p.published !== false; }
 let SERIES_INFO = [];
 let BOOKS = [];
 let ABOUT = {};
+/* content/media.json：{ 原圖路徑: ThumbHash }，由 .github/scripts/optimize-media.js 自動產生。
+   有出現在這裡＝旁邊已經有同檔名的 .avif（PNG 的值是空字串，沒有 ThumbHash）。 */
+let MEDIA_MAP = {};
 
 function getSeriesInfo(id){
   return SERIES_INFO.find(s => s.id === id) || {};
@@ -986,16 +997,18 @@ async function loadContent(){
   // 讓瀏覽器把它當成「不同的網址」重新抓取，後台發布的新內容才能立刻反映在網站上，
   // 不用等快取過期。
   const cb = "?v=" + Date.now();
-  const [projects, series, books, about] = await Promise.all([
+  const [projects, series, books, about, media] = await Promise.all([
     fetch("content/projects.json" + cb).then(r => r.json()).then(d => d.items),
     fetch("content/series.json" + cb).then(r => r.json()).then(d => d.items),
     fetch("content/books.json" + cb).then(r => r.json()).then(d => d.items),
     fetch("content/about.json" + cb).then(r => r.json()),
+    fetch("content/media.json" + cb).then(r => r.ok ? r.json() : {}).catch(() => ({})),
   ]);
   PROJECTS = PREVIEW_MODE ? projects : projects.filter(isPublished);
   SERIES_INFO = series;
   BOOKS = books;
   ABOUT = about;
+  MEDIA_MAP = (media && typeof media === "object") ? media : {};
 }
 
 /* ============================================================
@@ -1030,7 +1043,7 @@ function pumpWarm(){
     if(img.complete) done();
   }
 }
-new MutationObserver(() => { observeInlineVideos(app); warmLazyImages(app); }).observe(app, { childList: true, subtree: true });
+new MutationObserver(() => { observeInlineVideos(app); warmLazyImages(app); applyPlaceholders(app); }).observe(app, { childList: true, subtree: true });
 document.getElementById("footerYear").textContent = new Date().getFullYear();
 
 function categories(){
@@ -1094,9 +1107,119 @@ function mediaHtml(src, alt, opts){
     // #t=0.001 讓還沒開始播的時候也能顯示第一個畫面（iOS 省電模式不會自動播放時尤其需要）
     return `<video class="media-video" src="${esc(src)}#t=0.001" muted loop playsinline preload="metadata" aria-label="${esc(alt || "")}"${style}></video>`;
   }
-  const tp = opts.thumb ? thumbPathFor(src) : null;
-  const fallback = tp ? ` data-full="${esc(src)}" onerror="this.onerror=null;this.src=this.dataset.full"` : "";
-  return `<img decoding="async" src="${esc(tp || src)}" alt="${esc(alt || "")}" loading="${opts.eager ? "eager" : "lazy"}"${opts.eager ? ' fetchpriority="high"' : ""}${fallback}${style}>`;
+  const cands = imageCandidates(src, !!opts.thumb);
+  const fallback = cands.length > 1 ? ` data-fb="${esc(cands.slice(1).join("|"))}" onerror="imgFb(this)"` : "";
+  // hires：先用（多半已經在快取裡的）縮圖，原圖在背景載好再換上去，內頁主視覺才不會空白一下
+  const hires = (opts.hires && opts.thumb && thumbPathFor(src)) ? ` data-hires="${esc(imageCandidates(src, false).join("|"))}" onload="heroUp(this)"` : "";
+  const hash = MEDIA_MAP[src];
+  const th = (hash && !/\.png$/i.test(src)) ? ` data-th="${esc(hash)}"` : "";
+  return `<img decoding="async" src="${esc(cands[0])}" alt="${esc(alt || "")}" loading="${opts.eager ? "eager" : "lazy"}"${opts.eager ? ' fetchpriority="high"' : ""}${th}${fallback}${hires}${style}>`;
+}
+
+/* AVIF：旁邊同檔名的 .avif 比 JPEG 小約 6 成。圖片依序嘗試
+   縮圖.avif → 縮圖.jpg → 原圖.avif → 原圖，任何一步失敗（沒這個檔、瀏覽器不支援）
+   就由 imgFb() 換成下一個，不會破圖。 */
+function avifPath(p){ return String(p).replace(/\.(png|jpe?g|webp)$/i, ".avif"); }
+function hasAvif(src){ return Object.prototype.hasOwnProperty.call(MEDIA_MAP, src); }
+function imageCandidates(src, useThumb){
+  const tp = useThumb ? thumbPathFor(src) : null;
+  const avif = hasAvif(src);
+  const list = [];
+  if(tp){ if(avif) list.push(avifPath(tp)); list.push(tp); }
+  if(avif) list.push(avifPath(src));
+  list.push(src);
+  return list;
+}
+function imgFb(img){
+  const rest = (img.dataset.fb || "").split("|").filter(Boolean);
+  if(!rest.length){ img.onerror = null; return; }
+  img.dataset.fb = rest.slice(1).join("|");
+  img.src = rest[0];
+}
+function heroUp(img){
+  img.removeAttribute("onload");
+  const list = (img.dataset.hires || "").split("|").filter(Boolean);
+  delete img.dataset.hires;
+  const next = () => {
+    const url = list.shift();
+    if(!url) return;
+    const probe = new Image();
+    probe.onload = () => { if(img.isConnected){ img.dataset.fb = ""; img.src = url; } };
+    probe.onerror = next;
+    probe.src = url;
+  };
+  next();
+}
+
+/* ThumbHash 解碼（evanw/thumbhash，MIT）：把約 25 個字元的 hash 還原成 32px 的模糊縮影，
+   圖片還沒載入完成時墊在後面，不再是一片空白。分批在閒置的畫格裡做，不卡住版面。 */
+let phCanvas = null;
+function thumbHashToDataURL(b64){
+  let hash;
+  try{ hash = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); }catch(e){ return null; }
+  if(hash.length < 5 || (hash[2] & 0x80)) return null; // 有透明度的不處理
+  const { PI, min, max, cos, round } = Math;
+  const h24 = hash[0] | (hash[1] << 8) | (hash[2] << 16);
+  const h16 = hash[3] | (hash[4] << 8);
+  const lDc = (h24 & 63) / 63, pDc = ((h24 >> 6) & 63) / 31.5 - 1, qDc = ((h24 >> 12) & 63) / 31.5 - 1;
+  const lScale = ((h24 >> 18) & 31) / 31;
+  const pScale = ((h16 >> 3) & 63) / 63, qScale = ((h16 >> 9) & 63) / 63;
+  const landscape = h16 >> 15;
+  const lx = max(3, landscape ? 7 : h16 & 7), ly = max(3, landscape ? h16 & 7 : 7);
+  let idx = 0;
+  const channel = (nx, ny, scale) => {
+    const ac = [];
+    for(let cy = 0; cy < ny; cy++)
+      for(let cx = cy ? 0 : 1; cx * ny < nx * (ny - cy); cx++)
+        ac.push((((hash[5 + (idx >> 1)] >> ((idx++ & 1) << 2)) & 15) / 7.5 - 1) * scale);
+    return ac;
+  };
+  const lAc = channel(lx, ly, lScale), pAc = channel(3, 3, pScale * 1.25), qAc = channel(3, 3, qScale * 1.25);
+  const ratio = (landscape ? 7 : (h16 & 7)) / (landscape ? (h16 & 7) : 7);
+  const w = round(ratio > 1 ? 32 : 32 * ratio), h = round(ratio > 1 ? 32 / ratio : 32);
+  if(!(w > 0 && h > 0)) return null;
+  if(!phCanvas) phCanvas = document.createElement("canvas");
+  phCanvas.width = w; phCanvas.height = h;
+  const ctx = phCanvas.getContext("2d");
+  const imgData = ctx.createImageData(w, h), px = imgData.data, fx = [], fy = [];
+  for(let y = 0, i = 0; y < h; y++){
+    for(let x = 0; x < w; x++, i += 4){
+      let l = lDc, p = pDc, q = qDc;
+      for(let cx = 0, n = max(lx, 3); cx < n; cx++) fx[cx] = cos(PI / w * (x + 0.5) * cx);
+      for(let cy = 0, n = max(ly, 3); cy < n; cy++) fy[cy] = cos(PI / h * (y + 0.5) * cy);
+      for(let cy = 0, j = 0; cy < ly; cy++)
+        for(let cx = cy ? 0 : 1, fy2 = fy[cy] * 2; cx * ly < lx * (ly - cy); cx++, j++) l += lAc[j] * fx[cx] * fy2;
+      for(let cy = 0, j = 0; cy < 3; cy++){
+        for(let cx = cy ? 0 : 1, fy2 = fy[cy] * 2; cx < 3 - cy; cx++, j++){
+          const f = fx[cx] * fy2; p += pAc[j] * f; q += qAc[j] * f;
+        }
+      }
+      const b = l - 2 / 3 * p, r = (3 * l - b + q) / 2, g = r - q;
+      px[i] = max(0, 255 * min(1, r)); px[i + 1] = max(0, 255 * min(1, g)); px[i + 2] = max(0, 255 * min(1, b)); px[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return phCanvas.toDataURL();
+}
+let phQueue = [], phBusy = false;
+function applyPlaceholders(root){
+  root.querySelectorAll("img[data-th]:not([data-thd])").forEach(img => {
+    img.dataset.thd = "1";
+    if(!img.complete) phQueue.push(img);
+  });
+  if(!phBusy && phQueue.length){ phBusy = true; requestAnimationFrame(pumpPlaceholders); }
+}
+function pumpPlaceholders(){
+  const t0 = performance.now();
+  while(phQueue.length && performance.now() - t0 < 6){
+    const img = phQueue.shift();
+    if(!img.isConnected || img.complete) continue;
+    const url = thumbHashToDataURL(img.dataset.th);
+    if(!url) continue;
+    img.style.backgroundImage = "url(" + url + ")";
+    img.addEventListener("load", () => { img.style.backgroundImage = ""; }, { once: true });
+  }
+  if(phQueue.length) requestAnimationFrame(pumpPlaceholders); else phBusy = false;
 }
 let inlineVideoIO = null;
 function observeInlineVideos(root){
@@ -1122,7 +1245,7 @@ function observeInlineVideos(root){
    其餘小格子（卡片、列表…）讀縮圖。 */
 function thumb(p, full){
   if(p.cover){
-    return `<div class="card-thumb">${mediaHtml(p.cover, p.title, { thumb: !full, eager: !!full, style: `object-position:${esc(p.coverPosition || "center")}` })}</div>`;
+    return `<div class="card-thumb">${mediaHtml(p.cover, p.title, { thumb: true, hires: !!full, eager: !!full, style: `object-position:${esc(p.coverPosition || "center")}` })}</div>`;
   }
   return `<div class="card-thumb"><div class="placeholder">Image coming soon</div></div>`;
 }
@@ -2155,7 +2278,48 @@ function renderAbout(){
   `;
 }
 
+/* 換頁：支援 View Transitions 的瀏覽器會做轉場——整頁淡入淡出，
+   而且從作品卡片點進去時，卡片封面會平滑放大成內頁的主視覺；從內頁回到列表時反過來。
+   不支援（或使用者設定了「減少動態效果」、後台預覽）就直接換，跟以前完全一樣。 */
+let prevRouteHash = null;
 function route(){
+  const hash = location.hash || "#/";
+  const prev = prevRouteHash;
+  prevRouteHash = hash;
+  const canVT = !PREVIEW_MODE && prev !== null && prev !== hash && typeof document.startViewTransition === "function"
+    && !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) && !document.hidden;
+  if(!canVT){ routeNow(); return; }
+  const idOf = h => h.startsWith("#/project/") ? decodeURIComponent(h.slice("#/project/".length)) : null;
+  const fromId = idOf(prev), toId = idOf(hash);
+  // 列表（卡片、作品列、矩陣格、手機首頁卡）上對應這個作品的封面元素
+  const cardThumb = id => {
+    if(!id) return null;
+    for(const c of app.querySelectorAll("[data-goto]")){
+      if(c.dataset.goto !== id || c.tagName === "A") continue;
+      const t = c.matches(".matrix-thumb") ? c : (c.querySelector(".card-thumb, .work-thumb") || c.querySelector("img, video"));
+      if(t) return t;
+    }
+    return null;
+  };
+  const oldEl = toId ? cardThumb(toId) : (fromId ? app.querySelector(".detail-hero") : null);
+  if(oldEl) oldEl.style.viewTransitionName = "vt-cover";
+  let t;
+  try{
+    t = document.startViewTransition(() => {
+      if(oldEl) oldEl.style.viewTransitionName = "";
+      routeNow();
+      const newEl = toId ? app.querySelector(".detail-hero") : (fromId ? cardThumb(fromId) : null);
+      if(newEl) newEl.style.viewTransitionName = "vt-cover";
+    });
+  }catch(e){
+    if(oldEl) oldEl.style.viewTransitionName = "";
+    routeNow();
+    return;
+  }
+  const cleanup = () => app.querySelectorAll('[style*="vt-cover"]').forEach(e => { e.style.viewTransitionName = ""; });
+  t.finished.then(cleanup, cleanup);
+}
+function routeNow(){
   stopHomeSlideshow();
   if(typeof closeLightbox === "function") closeLightbox();
   const hash = location.hash || "#/";
@@ -2435,7 +2599,12 @@ function buildImgSlides(){
       img.setAttribute("aria-label", item.alt || "");
     } else {
       img = document.createElement("img");
-      img.src = item.src;
+      if(hasAvif(item.src)){
+        img.addEventListener("error", () => { img.src = item.src; }, { once: true });
+        img.src = avifPath(item.src);
+      } else {
+        img.src = item.src;
+      }
       img.alt = item.alt || "";
       img.draggable = false;
     }

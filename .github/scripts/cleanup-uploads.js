@@ -33,7 +33,8 @@ function lastCommitTime(rel){
 
 // --- 1. 收集「有在用」的文字來源 ---
 const sources = ["index.html", "admin/index.html"];
-fs.readdirSync(path.join(ROOT, "content")).filter(f => f.endsWith(".json")).forEach(f => sources.push("content/" + f));
+// media.json 是「圖片最佳化」自動產生的清單，會列出所有圖片路徑，不能算成「有在用」
+fs.readdirSync(path.join(ROOT, "content")).filter(f => f.endsWith(".json") && f !== "media.json").forEach(f => sources.push("content/" + f));
 let haystack = "";
 for(const s of sources){
   const text = read(s);
@@ -41,7 +42,8 @@ for(const s of sources){
   haystack += "\n" + text;
 }
 const refCount = (haystack.match(/uploads\//g) || []).length;
-const uploads = listFiles("uploads");
+// .avif 是圖片最佳化自動產生的副本，跟著原圖一起處理，不單獨判斷有沒有在用
+const uploads = listFiles("uploads").filter(r => !/\.avif$/i.test(r));
 if(uploads.length && refCount === 0){
   console.error("ABORT: 找不到任何 uploads/ 的引用，可能是內容檔壞了，不刪除任何東西。");
   process.exit(1);
@@ -67,14 +69,16 @@ const remainingBases = new Set(
   uploads.filter(r => !toDelete.includes(r)).map(r => path.basename(r).replace(/\.[^.]+$/, ""))
 );
 const orphanThumbs = listFiles("thumbs/uploads").filter(rel => !remainingBases.has(path.basename(rel).replace(/\.[^.]+$/, "")));
+// uploads/ 裡沒有原圖可對應的 .avif 副本
+const orphanAvifs = listFiles("uploads").filter(rel => /\.avif$/i.test(rel) && !remainingBases.has(path.basename(rel).replace(/\.[^.]+$/, "")));
 
 // --- 4. 執行 ---
-const all = [...toDelete, ...orphanThumbs];
+const all = [...toDelete, ...orphanThumbs, ...orphanAvifs];
 const mb = (rels) => (rels.reduce((a, r) => a + fs.statSync(path.join(ROOT, r)).size, 0) / 1048576).toFixed(1);
 const lines = [
   `${DRY ? "【試跑，沒有真的刪除】" : "已清除"}`,
   `uploads/ 共 ${uploads.length} 個檔案：使用中 ${kept.referenced}、未滿 ${GRACE_DAYS} 天先保留 ${kept.tooNew}、要刪除 ${toDelete.length}（${mb(toDelete)}MB）`,
-  `孤兒縮圖要刪除 ${orphanThumbs.length} 個（${mb(orphanThumbs)}MB）`,
+  `孤兒縮圖／AVIF 副本要刪除 ${orphanThumbs.length + orphanAvifs.length} 個（${mb([...orphanThumbs, ...orphanAvifs])}MB）`,
   ...all.map(r => "  - " + r),
 ];
 console.log(lines.join("\n"));

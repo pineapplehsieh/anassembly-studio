@@ -1,0 +1,97 @@
+name: Optimize media
+
+# 後台每上傳一張圖片或一份 PDF，就會自動在背景做三件事（約 1～3 分鐘，做完會自動發布）：
+#  1. 圖片：在旁邊產生同檔名的 .avif（檔案約小 6 成），並算出 ThumbHash 模糊縮影存到 content/media.json
+#  2. PDF：轉成「快速網頁檢視」（linearized），讓翻書的第一頁不用等整份下載完就能顯示（無損，畫質不變）
+#  3. 清掉原檔已經不在的 .avif
+# 也可以到 GitHub 的 Actions 頁面手動執行（Run workflow）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "uploads/**"
+      - "images*/**"
+      - "thumbs/**"
+      - "**/*.pdf"
+      - ".github/scripts/optimize-media.js"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: optimize-media
+  cancel-in-progress: false
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: PDF 轉成快速網頁檢視
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qpdf
+          find . -type f -iname '*.pdf' -not -path './.git/*' -not -path './node_modules/*' -print0 | while IFS= read -r -d '' f; do
+            if qpdf --check-linearization "$f" >/dev/null 2>&1; then
+              echo "已經是快速網頁檢視：$f"
+              continue
+            fi
+            tmp="$(mktemp --suffix=.pdf)"
+            qpdf --linearize "$f" "$tmp" && code=0 || code=$?
+            # qpdf 結束代碼：0 成功、3 成功但有警告、其他＝失敗，原檔保持不動
+            if [ "$code" -ne 0 ] && [ "$code" -ne 3 ]; then
+              echo "::warning::略過（qpdf 失敗，代碼 $code）：$f"; rm -f "$tmp"; continue
+            fi
+            if ! qpdf --check-linearization "$tmp" >/dev/null 2>&1; then
+              echo "::warning::略過（轉換後檢查沒過）：$f"; rm -f "$tmp"; continue
+            fi
+            before=$(stat -c%s "$f"); after=$(stat -c%s "$tmp")
+            if [ "$after" -gt $((before * 12 / 10)) ]; then
+              echo "::warning::略過（轉換後檔案變太大 $before → $after）：$f"; rm -f "$tmp"; continue
+            fi
+            mv "$tmp" "$f"
+            echo "已轉換：$f（$before → $after bytes）"
+            echo "PDF 已轉成快速網頁檢視：$f" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: 圖片轉 AVIF、算模糊縮影
+        run: |
+          npm i --no-save sharp thumbhash
+          node .github/scripts/optimize-media.js
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "沒有需要更新的檔案。"
+            exit 0
+          fi
+          git commit -m "Optimize media (AVIF, ThumbHash, linearized PDF)"
+          for i in 1 2 3 4 5; do
+            if git pull --rebase origin main && git push origin HEAD:main; then
+              echo "pushed=1" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep $((i * 5))
+          done
+          echo "::error::推送失敗，請重新執行這個流程"
+          exit 1
+
+      # 有些情況下，GitHub 不會因為 Actions 機器人的推送自動重新發布網站，這裡主動請它發布一次（失敗不影響結果）
+      - name: Request a site rebuild
+        if: env.pushed == '1'
+        run: |
+          curl -sS -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages/builds" || true
