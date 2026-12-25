@@ -457,8 +457,12 @@ const REPO_OWNER = "pineapplehsieh";
 const REPO_NAME = "anassembly-studio";
 const REPO_BRANCH = "main";
 const UPLOADS_DIR = "uploads";
-const AUTH_ENDPOINT = "https://sunny-kangaroo-3eb599.netlify.app/.netlify/functions/auth";
-const STATS_ENDPOINT = "https://sunny-kangaroo-3eb599.netlify.app/.netlify/functions/stats";
+/* 登入與訪客統計由一個小後端提供：預設是 Netlify 的函式；
+   把 WORKER_BASE 填成 Cloudflare Worker 的網址（例如 "https://anassembly-api.xxx.workers.dev"，
+   結尾不要加斜線）之後，就改走 Cloudflare（程式在 cloudflare/worker.js），不再受 Netlify 額度影響。 */
+const WORKER_BASE = "";
+const AUTH_ENDPOINT = WORKER_BASE ? WORKER_BASE + "/auth" : "https://sunny-kangaroo-3eb599.netlify.app/.netlify/functions/auth";
+const STATS_ENDPOINT = WORKER_BASE ? WORKER_BASE + "/stats" : "https://sunny-kangaroo-3eb599.netlify.app/.netlify/functions/stats";
 const RAW_BASE = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}/`;
 const API_BASE = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`;
 

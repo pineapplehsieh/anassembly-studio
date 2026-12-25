@@ -1045,6 +1045,20 @@ function pumpWarm(){
 }
 new MutationObserver(() => { observeInlineVideos(app); warmLazyImages(app); applyPlaceholders(app); }).observe(app, { childList: true, subtree: true });
 document.getElementById("footerYear").textContent = new Date().getFullYear();
+/* Cloudflare Web Analytics：免費、不用 cookie，用來量「真實訪客的手機到底載入得多快」（Core Web Vitals）。
+   把 CF_BEACON_TOKEN 填成 Cloudflare 後台給的 token（不是機密，可以公開）才會啟用；留空就完全不載入。
+   後台預覽、以及在後台「排除自己的瀏覽」打開的裝置都不會送資料。 */
+const CF_BEACON_TOKEN = "";
+(function(){
+  let skip = false;
+  try{ skip = localStorage.getItem("skipgc") === "t"; }catch(e){}
+  if(!CF_BEACON_TOKEN || PREVIEW_MODE || skip || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
+  const s = document.createElement("script");
+  s.defer = true;
+  s.src = "https://static.cloudflareinsights.com/beacon.min.js";
+  s.setAttribute("data-cf-beacon", JSON.stringify({ token: CF_BEACON_TOKEN, spa: true }));
+  document.head.appendChild(s);
+})();
 
 function categories(){
   const list = [];
