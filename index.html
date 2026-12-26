@@ -251,8 +251,6 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
 .idx-slot{ position:absolute; inset:0; opacity:0; transition:opacity .45s ease; }
 .idx-slot.cur{ opacity:1; }
 .idx-slot :is(img,video){ width:100%; height:100%; object-fit:cover; }
-.idx-cap{ display:flex; justify-content:space-between; gap:16px; padding-top:10px; font-size:13px; color:var(--muted); }
-.idx-cap-t{ font-family:var(--f-heading); font-size:14px; color:var(--ink); }
 @media (max-width:700px){
   .idx{ display:block; }
   .idx-view{ display:none; }
@@ -1666,14 +1664,12 @@ function renderIndexView(list){
       <div class="idx-list">${rows}</div>
       <aside class="idx-view" aria-hidden="true">
         <div class="idx-stage" id="idxStage"></div>
-        <div class="idx-cap"><span class="idx-cap-t" id="idxCapT"></span><span id="idxCapM"></span></div>
       </aside>
     </div>`;
 }
 function attachIndexEvents(list){
   const stage = document.getElementById("idxStage");
   if(!stage) return;
-  const capT = document.getElementById("idxCapT"), capM = document.getElementById("idxCapM");
   const rows = [...app.querySelectorAll(".idx-row")];
   const byId = new Map(list.map(p => [p.id, p]));
   const slots = new Map();
@@ -1696,8 +1692,6 @@ function attachIndexEvents(list){
     const p = byId.get(id);
     const el = slotFor(id);
     slots.forEach((s, k) => s.classList.toggle("cur", k === id));
-    capT.textContent = String(p.title || "").split(/\n+/).pop();
-    capM.textContent = [p.category, p.year].filter(Boolean).join(" · ");
   };
   rows.forEach(r => {
     r.addEventListener("mouseenter", () => show(r.dataset.goto));
@@ -1727,7 +1721,7 @@ function renderWork(){
 
   const subtitle = currentYearFilter 
     ? `Showing all projects from the year ${currentYearFilter}.`
-    : `A collection of design projects, from early studies to more developed proposals, listed by year.`;
+    : "";
 
   const bodyHtml = currentViewMode === "matrix"
     ? renderMatrixView(list)
@@ -1737,7 +1731,7 @@ function renderWork(){
     <div class="wrap work-wrap">
       <div class="intro">
         <h1>Selected architectural work</h1>
-        <p>${subtitle}</p>
+        ${subtitle ? `<p>${subtitle}</p>` : ""}
       </div>
       <div class="work-toolbar">
         ${renderFilters()}
