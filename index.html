@@ -52,148 +52,68 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
 
 /* 頁首（Logo + 導覽列）與頁尾是每頁共用的元件，本身不屬於任何頁面內容，
    一併加寬讓它們在寬螢幕下更貼近首頁全滿版輪播圖的寬度，減少視覺落差 */
-@media (min-width:1300px){ .site-header .wrap, .site-footer .wrap{ max-width:1320px; padding:0 40px; } }
-@media (min-width:1600px){ .site-header .wrap, .site-footer .wrap{ max-width:1560px; padding:0 48px; } }
-@media (min-width:1920px){ .site-header .wrap, .site-footer .wrap{ max-width:1800px; padding:0 60px; } }
+@media (min-width:1300px){ .site-header .wrap, .site-footer .wrap, .hj-foot{ max-width:1320px; padding:0 40px; } }
+@media (min-width:1600px){ .site-header .wrap, .site-footer .wrap, .hj-foot{ max-width:1560px; padding:0 48px; } }
+@media (min-width:1920px){ .site-header .wrap, .site-footer .wrap, .hj-foot{ max-width:1800px; padding:0 60px; } }
 
-/* ---------------- home hero — full-bleed rotating gallery ---------------- */
-.home-hero{
-  position:relative; width:100%; height:82vh; min-height:460px;
-  overflow:hidden; background:#1c1b19; cursor:pointer;
+/* ---------------- 首頁封面「色場」----------------
+   整頁就是一片色場：底色取自這張封面照片自己的背景（黑底模型 = 純黑、白底線稿 = 純白），
+   照片看起來直接浮在頁面上，沒有邊框。換下一張時整頁底色緩緩變換，文字顏色跟著換。
+   字體沿用網站原本的，沒有新增任何字體。 */
+body.home{ background:var(--hbg, var(--paper)); color:var(--hfg, var(--ink)); overflow:hidden; transition:background 1.3s ease, color 1.3s ease; }
+body.home .site-header{ position:absolute; top:0; left:0; right:0; z-index:6; }
+body.home .nav-links{ color:var(--hdim, var(--muted)); transition:color 1.3s ease; }
+body.home .nav-links a:hover{ color:var(--hfg, var(--ink)); }
+body.home .site-footer{ display:none; }
+.hj{ position:relative; height:100vh; height:100svh; overflow:hidden; }
+.hj-stage{ position:absolute; inset:0; }
+.hj-slide{
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  padding:100px 28px 120px; opacity:0; visibility:hidden; pointer-events:none;
+  transition:opacity 1.3s ease, visibility 0s linear 1.3s;
 }
-.home-hero-media{ position:absolute; inset:0; }
-.home-slides{ position:absolute; inset:0; }
-.home-slide{ position:absolute; inset:0; opacity:0; transition:opacity 1.4s ease; }
-.home-slide.active{ opacity:1; }
-.home-slide :is(img,video){ width:100%; height:100%; object-fit:cover; object-position: center; }
-.placeholder-slide{
-  display:flex; align-items:center; justify-content:center;
-  background:linear-gradient(135deg,#efece5,#ddd8cc);
-  color:var(--muted); font-family:var(--f-heading); font-size:15px; letter-spacing:0.02em;
-  text-align:center; padding:20px;
+.hj-slide.on{ opacity:1; visibility:visible; pointer-events:auto; transition:opacity 1.3s ease, visibility 0s linear 0s; }
+.hj-card{
+  display:block; cursor:pointer; aspect-ratio:var(--r, 1.33);
+  width:min(74vw, calc(70vh * var(--r, 1.33))); width:min(74vw, calc(70svh * var(--r, 1.33)));
+  transform:scale(1.03); transition:transform 7s linear; outline-offset:6px;
 }
-
-.home-caption-bl {
-  position: absolute;
-  left: 28px;
-  right: 28px;
-  bottom: 28px;
-  z-index: 10;
-  pointer-events: none;
+.hj-slide.on .hj-card{ transform:scale(1); }
+.hj-card img{
+  width:100%; height:100%; max-width:none; object-fit:cover; display:block;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 9%,#000 91%,transparent),linear-gradient(to bottom,transparent,#000 9%,#000 91%,transparent);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,transparent,#000 9%,#000 91%,transparent),linear-gradient(to bottom,transparent,#000 9%,#000 91%,transparent);
+  mask-composite:intersect;
 }
-
-.slide-caption {
-  color: #fff;
-  font-family: var(--f-heading);
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: 0.02em;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
-  text-align: left;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.hj-slide.dark .hj-card img{ filter:contrast(1.32) brightness(.93); }
+.hj-slide.nomask .hj-card img{ -webkit-mask-image:none; mask-image:none; }
+.hj-foot{
+  position:absolute; left:0; right:0; bottom:clamp(24px, 4.2vh, 44px); z-index:6;
+  display:flex; justify-content:space-between; align-items:flex-end; gap:24px;
 }
-
-.home-arrow{
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
-  z-index: 15;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0,0,0,0.28);
-  color: #fff;
-  border-radius: 50%;
-  font-size: 22px;
-  line-height: 1;
-  opacity: 0.75;
-  transition: background 0.3s ease, opacity 0.3s ease;
-}
-.home-arrow:hover{ background: rgba(0,0,0,0.5); opacity: 1; }
-.home-arrow-left{ left: 20px; }
-.home-arrow-right{ right: 20px; }
-
-.home-button-br {
-  position: absolute;
-  right: 28px;
-  bottom: 28px;
-  z-index: 10;
-}
-
-.home-view-all-btn {
-  background: var(--paper);
-  color: var(--ink);
-  padding: 10px 22px;
-  font-family: var(--f-heading);
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.05em;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.15);
-  transition: all 0.3s ease;
-  display: inline-block;
-}
-.home-view-all-btn:hover {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0,0,0,0.25);
-}
-
+.hj-cap{ min-width:0; max-width:34em; }
+.hj-cap b{ display:block; font-family:var(--f-heading); font-weight:700; font-size:clamp(17px, 1.4vw, 21px); line-height:1.3; }
+.hj-cap span{ display:block; min-height:1.6em; margin-top:3px; font-size:13.5px; color:var(--hdim, var(--muted)); transition:color 1.3s ease; }
+.hj-rt{ display:flex; align-items:center; gap:26px; flex-shrink:0; font-size:13px; color:var(--hdim, var(--muted)); transition:color 1.3s ease; }
+.hj-rt a:hover{ color:var(--hfg, var(--ink)); }
+.hj-dots{ display:flex; gap:10px; }
+.hj-dots button{ position:relative; width:6px; height:6px; padding:0; border-radius:50%; background:currentColor; opacity:.3; transition:opacity .4s ease, transform .4s ease; }
+.hj-dots button::after{ content:""; position:absolute; inset:-8px; }
+.hj-dots button.on{ opacity:1; transform:scale(1.3); background:var(--hfg, var(--ink)); }
 @media (max-width:700px){
-  .home-hero{ height:auto; min-height:unset; overflow:visible; display:flex; flex-direction:column; }
-  .home-hero-media{ position:relative; inset:auto; aspect-ratio: 4 / 5; background:#1c1b19; overflow:hidden; }
-  .home-slide :is(img,video){ object-fit:contain; }
-  .home-caption-bl { left: 16px; right: 16px; bottom: 16px; }
-  .home-button-br { position:static; display:flex; justify-content:center; padding:16px 16px 0; }
-  .slide-caption { font-size: 14px; }
-  .home-view-all-btn { padding: 8px 16px; font-size: 12px; width:100%; text-align:center; }
-  /* 手機板改用手指左右滑動切換輪播圖（見下方新增的 touch 手勢邏輯），
-     不再顯示左右箭頭按鈕 */
-  .home-arrow{ display:none !important; }
+  .hj-slide{ padding:100px 14px 150px; }
+  .hj-card{ width:min(96vw, calc(52vh * var(--r, 1.33))); width:min(96vw, calc(52svh * var(--r, 1.33))); }
+  .hj-foot{ flex-direction:column; align-items:stretch; gap:12px; bottom:22px; }
+  .hj-dots{ display:none; }
+  .hj-rt{ justify-content:flex-end; }
 }
-
-/* 手機板首頁卡片列表（取代輪播），仿 rshp.com 風格：
-   作品名稱疊在照片上（用網站既有的黃色色卡當文字底色），
-   照片用 contain 讓整張完整顯示、左右不裁切，
-   每張卡片維持相同尺寸（固定比例容器），左右保留留白 */
-.home-mobile-list{
-  display:flex; flex-direction:column;
-  gap:30px;
-  padding:0 20px;
-}
-.home-mobile-card{
-  display:block; cursor:pointer;
-}
-.home-mobile-media{
-  position:relative;
-  width:100%; aspect-ratio:3/2; overflow:hidden; border-radius:6px;
-}
-.home-mobile-media :is(img,video){ width:100%; height:100%; object-fit:cover; display:block; }
-.home-mobile-caption{
-  position:absolute; left:10px; bottom:10px; right:10px;
-  display:flex; flex-direction:column; align-items:flex-start; gap:4px;
-  pointer-events:none;
-}
-.home-mobile-title{
-  display:inline-block;
-  background:#f5df4d; /* 既有黃色色卡：Pantone 13-0647 TCX — Illuminating */
-  color:#201f1d;
-  padding:5px 10px;
-  font-size:15px; line-height:1.3;
-  box-decoration-break:clone; -webkit-box-decoration-break:clone;
-}
-
-.home-view-all-wrap{
-  display:flex; justify-content:center;
-  padding:24px 20px 8px;
+/* 手機橫放（高度很矮）：頁首縮小，照片與文字也跟著收緊 */
+@media (max-height:520px) and (orientation:landscape){
+  .hj-slide{ padding:62px 28px 70px; }
+  .hj-card{ width:min(74vw, calc(76vh * var(--r, 1.33))); width:min(74vw, calc(76svh * var(--r, 1.33))); }
+  .hj-foot{ bottom:14px; flex-direction:row; align-items:flex-end; }
+  .hj-dots{ display:none; }
 }
 
 /* ---------------- work list ---------------- */
@@ -265,7 +185,6 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
 /* 手機橫放（高度很矮）：頁首縮小，首頁大圖剛好填滿一個畫面 */
 @media (max-height:520px) and (orientation:landscape){
   .site-header{ padding:12px 0 8px; }
-  .home-hero{ height:calc(100vh - 52px); height:calc(100svh - 52px); min-height:280px; }
   .detail{ padding-top:14px; }
   .back-link{ margin-bottom:14px; }
 }
@@ -1365,8 +1284,6 @@ function allSeries(){
 let currentCategory = "All";
 let currentViewMode = "list"; // "list" | "matrix" — matrix 模式為所有案子一字排開的縮圖陣列
 let currentYearFilter = null; 
-let homeSlideTimer = null;
-let homeSlideIdx = 0;
 
 function shuffleArray(arr){
   const a = arr.slice();
@@ -1377,45 +1294,127 @@ function shuffleArray(arr){
   return a;
 }
 
-function collectHomeSlides(){
-  const slides = [];
-  PROJECTS.forEach(p => {
-    if(p.cover) slides.push({ type:"image", src:p.cover, alt:p.title, id: p.id, position: p.coverPosition || "center" });
+/* ---------------- 首頁封面「色場」：邏輯 ----------------
+   所有有封面的案子都會出現；每次進首頁順序都重新隨機，輪完一圈再重新洗牌（不會連續兩次同一張）。
+   底色在瀏覽器裡用 canvas 現場取樣（照片四個角落的平均色），後台新上傳的封面不用另外處理。 */
+let homeJ = null;          // 這次首頁的狀態，離開首頁時 stopHomeSlideshow() 收掉
+let lastHomeFirst = null;  // 上次進首頁看到的第一張，這次盡量不要一樣
+const HOME_DUR = 6500;
+
+function homeOrder(pool, avoidId){
+  const a = shuffleArray(pool);
+  if(a.length > 1 && a[0].id === avoidId){
+    const k = 1 + Math.floor(Math.random() * (a.length - 1));
+    [a[0], a[k]] = [a[k], a[0]];
+  }
+  return a;
+}
+function homeTitle(p){ return String(p.title || "").split(/\n+/).pop().trim(); }
+function homeMeta(p){
+  const loc = String(p.location || "").trim();
+  return [p.category, p.year, /^(non|none|n\/a|-)?$/i.test(loc) ? "" : loc].filter(Boolean).join(" · ");
+}
+function relLum(c){
+  const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+}
+const homeHex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+/* 取樣：四個角落各取一小塊的平均色當作照片的「背景色」；spread 是四塊之間的最大差距，
+   差距小代表背景很均勻（可以把照片邊緣羽化融進頁面），差距大代表是真實場景（照片保持完整矩形）。 */
+function homeProbe(img){
+  const w0 = img.naturalWidth, h0 = img.naturalHeight;
+  const out = { rgb:[251, 250, 248], spread:99, lum:250, w:w0 || 4, h:h0 || 3 };
+  try{
+    const k = Math.min(1, 120 / w0), W = Math.max(8, Math.round(w0 * k)), H = Math.max(8, Math.round(h0 * k));
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const x = cv.getContext("2d", { willReadFrequently:true });
+    x.fillStyle = "#fbfaf8"; x.fillRect(0, 0, W, H);   // 透明 PNG：先墊一層紙色
+    x.drawImage(img, 0, 0, W, H);
+    const p = Math.max(3, Math.round(Math.min(W, H) * 0.03));
+    const per = [[0, 0], [W - p, 0], [0, H - p], [W - p, H - p]].map(([cx, cy]) => {
+      const d = x.getImageData(cx, cy, p, p).data, n = d.length / 4;
+      let r = 0, g = 0, b = 0;
+      for(let i = 0; i < d.length; i += 4){ r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+      return [r / n, g / n, b / n];
+    });
+    const avg = [0, 1, 2].map(c => per.reduce((s, v) => s + v[c], 0) / 4);
+    out.rgb = avg.map(Math.round);
+    out.spread = Math.max(...per.map(v => Math.max(...[0, 1, 2].map(c => Math.abs(v[c] - avg[c])))));
+    out.lum = 0.2126 * avg[0] + 0.7152 * avg[1] + 0.0722 * avg[2];
+  }catch(e){ /* 取樣失敗（例如跨網域圖片）：用紙色底、保持完整矩形 */ }
+  return out;
+}
+/* 頁面底色與文字色：近黑的底一律用純黑；文字在深色與淺色之間選對比比較高的那個 */
+function homeColors(pr){
+  const bg = pr.lum < 30 ? [0, 0, 0] : pr.rgb, L = relLum(bg);
+  const light = [243, 241, 236], ink = [32, 31, 29];
+  const useLight = (relLum(light) + 0.05) / (L + 0.05) > (L + 0.05) / (relLum(ink) + 0.05);
+  const fg = useLight ? light : ink;
+  return { bg:homeHex(bg), fg:homeHex(fg), dim:homeHex(fg.map((v, i) => v * 0.7 + bg[i] * 0.3)) };
+}
+function homeBuild(J, p){
+  if(J.slides.has(p.id)) return J.slides.get(p.id);
+  const el = document.createElement("div");
+  el.className = "hj-slide";
+  el.innerHTML = `<div class="hj-card" role="link" tabindex="0" data-goto="${esc(p.id)}" aria-label="${esc(homeTitle(p))}">${mediaHtml(p.cover, "", { thumb:true, hires:true, eager:true })}</div>`;
+  J.stage.appendChild(el);
+  const img = el.querySelector("img");
+  const prom = new Promise(res => {
+    let done = false, t = 0;
+    const fin = ok => { if(done) return; done = true; clearTimeout(t); res(ok); };
+    t = setTimeout(() => fin(false), 12000);
+    img.addEventListener("load", () => fin(true));
+    img.addEventListener("error", () => { if(!img.onerror) fin(false); });   // 備援檔都試完了才算失敗
+    if(img.complete && img.naturalWidth) fin(true);
+  }).then(ok => {
+    if(!ok){ el.remove(); return null; }
+    const pr = homeProbe(img);
+    el.firstChild.style.setProperty("--r", (pr.w / pr.h).toFixed(4));
+    el.classList.toggle("nomask", pr.spread > 12);
+    el.classList.toggle("dark", pr.lum < 60);
+    return { el, c:homeColors(pr) };
   });
-  if(!slides.length){
-    PROJECTS.slice(0, 8).forEach(p => slides.push({ type:"placeholder", label:p.title, id: p.id }));
-  }
-  return shuffleArray(slides);
+  J.slides.set(p.id, prom);
+  return prom;
 }
-
+function homeGo(i, manual, dir, tries){
+  const J = homeJ; if(!J) return;
+  const n = J.order.length;
+  i = ((i % n) + n) % n;
+  J.want = i;
+  homeBuild(J, J.order[i]).then(s => {
+    if(homeJ !== J || J.want !== i) return;
+    if(!s){ if((tries || 0) < n) homeGo(i + dir, manual, dir, (tries || 0) + 1); return; }   // 這張讀不到：跳過
+    const p = J.order[i];
+    J.cur = i;
+    J.stage.querySelectorAll(".hj-slide.on").forEach(e => { if(e !== s.el) e.classList.remove("on"); });
+    s.el.classList.add("on");
+    const st = document.body.style;
+    st.setProperty("--hbg", s.c.bg); st.setProperty("--hfg", s.c.fg); st.setProperty("--hdim", s.c.dim);
+    J.name.textContent = homeTitle(p);
+    J.meta.textContent = homeMeta(p);
+    J.dots.forEach((b, k) => b.classList.toggle("on", k === i));
+    clearTimeout(J.timer);
+    J.timer = setTimeout(() => homeStep(1, false), HOME_DUR + (manual ? 3000 : 0));
+    if(i + 1 < n) homeBuild(J, J.order[i + 1]);   // 先載好下一張
+  });
+}
+function homeStep(dir, manual){
+  const J = homeJ; if(!J) return;
+  const n = J.order.length;
+  let i = (J.cur < 0 ? 0 : J.cur) + dir;
+  if(J.cur >= 0 && i >= n){ J.order = homeOrder(J.pool, J.order[n - 1].id); i = 0; }   // 輪完一圈：重新洗牌
+  else if(i < 0) i = n - 1;
+  homeGo(i, manual, dir, 0);
+}
 function stopHomeSlideshow(){
-  if(homeSlideTimer){ clearInterval(homeSlideTimer); homeSlideTimer = null; }
-}
-
-function goToHomeSlide(newIdx){
-  const slides = document.querySelectorAll("#homeHero .home-slide");
-  const captionEl = document.getElementById("slideCaption");
-  if(!slides.length) return;
-  if(slides[homeSlideIdx]) slides[homeSlideIdx].classList.remove("active");
-  homeSlideIdx = ((newIdx % slides.length) + slides.length) % slides.length;
-  slides[homeSlideIdx].classList.add("active");
-  if(captionEl && slides[homeSlideIdx].dataset.title){
-    captionEl.textContent = slides[homeSlideIdx].dataset.title;
-  }
-}
-
-function startHomeSlideshow(){
-  stopHomeSlideshow();
-  const slides = document.querySelectorAll("#homeHero .home-slide");
-  if(slides.length <= 1) return;
-  homeSlideTimer = setInterval(() => {
-    goToHomeSlide(homeSlideIdx + 1);
-  }, 4000);
-}
-
-function navHomeSlide(direction){
-  goToHomeSlide(homeSlideIdx + direction);
-  startHomeSlideshow();
+  const J = homeJ;
+  document.body.classList.remove("home");
+  ["--hbg", "--hfg", "--hdim"].forEach(v => document.body.style.removeProperty(v));
+  if(!J) return;
+  homeJ = null;
+  clearTimeout(J.timer);
+  removeEventListener("keydown", J.onKey);
 }
 
 function renderFilters(){
@@ -1519,112 +1518,69 @@ function cardHtml(p){
 }
 
 function renderLanding(){
-  if(window.matchMedia("(max-width:700px)").matches){
-    renderLandingMobile();
-  } else {
-    renderLandingDesktop();
+  const pool = PROJECTS.filter(p => p.cover && !isVideoSrc(p.cover));
+  if(!pool.length){
+    app.innerHTML = `<div class="wrap" style="padding-top:40px"><a href="#/work" class="hj-all">View all projects →</a></div>`;
+    return;
   }
-}
-
-function renderLandingDesktop(){
-  const slides = collectHomeSlides();
-  homeSlideIdx = 0;
+  document.body.classList.add("home");
   app.innerHTML = `
-    <div class="home-hero" id="homeHero">
-      <div class="home-hero-media">
-        <div class="home-slides" style="position:absolute; inset:0; width:100%; height:100%;">
-          ${slides.map((s, i) => s.type === "image"
-            ? `<div class="home-slide${i === 0 ? " active" : ""}" data-id="${esc(s.id)}" data-title="${esc(s.alt || "")}" style="position:absolute; inset:0;">
-                ${mediaHtml(s.src, s.alt || "", { eager: i === 0, style: `width:100%; height:100%; object-position:${esc(s.position || "center")};` })}
-               </div>`
-            : `<div class="home-slide placeholder-slide${i === 0 ? " active" : ""}" data-id="${esc(s.id)}" data-title="${esc(s.label || "")}" style="position:absolute; inset:0;">
-                <span>${esc(s.label)}</span>
-               </div>`
-          ).join("")}
-        </div>
-        <div class="home-caption-bl">
-          <div class="slide-caption" id="slideCaption">${esc(slides[0] ? (slides[0].alt || slides[0].label) : "")}</div>
-        </div>
+    <div class="hj" id="homeHero">
+      <div class="hj-stage" id="hjStage"></div>
+      <div class="hj-foot wrap">
+        <div class="hj-cap"><b id="hjName"></b><span id="hjMeta"></span></div>
+        <div class="hj-rt"><div class="hj-dots" id="hjDots"></div><a href="#/work" class="hj-all">View all projects →</a></div>
       </div>
-      ${slides.length > 1 ? `
-      <button type="button" class="home-arrow home-arrow-left" id="homeArrowLeft" aria-label="Previous slide">‹</button>
-      <button type="button" class="home-arrow home-arrow-right" id="homeArrowRight" aria-label="Next slide">›</button>
-      ` : ""}
-      <div class="home-button-br">
-        <a href="#/work" class="home-view-all-btn">VIEW ALL PROJECTS →</a>
-      </div>
-    </div>
-  `;
+    </div>`;
 
   const hero = document.getElementById("homeHero");
-  let heroSwiped = false;
-  hero.addEventListener("click", (e) => {
-    if(heroSwiped){ heroSwiped = false; return; } // 剛滑動完，這次點擊不視為「進入專案頁」
-    if(e.target.closest(".home-view-all-btn") || e.target.closest(".home-arrow")) return;
-    const activeSlide = hero.querySelector(".home-slide.active");
-    if(activeSlide && activeSlide.dataset.id){
-      location.hash = "#/project/" + activeSlide.dataset.id;
+  const order = homeOrder(pool, lastHomeFirst);
+  lastHomeFirst = order[0].id;
+  const J = homeJ = {
+    pool, order, cur:-1, want:-1, timer:0, slides:new Map(),
+    stage:document.getElementById("hjStage"),
+    name:document.getElementById("hjName"), meta:document.getElementById("hjMeta"),
+    dots:[], onKey:null
+  };
+  const dotsEl = document.getElementById("hjDots");
+  order.forEach((p, k) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("aria-label", (k + 1) + " / " + order.length);
+    b.addEventListener("click", () => homeGo(k, true, 1, 0));
+    dotsEl.appendChild(b); J.dots.push(b);
+  });
+
+  let swiped = false;
+  J.stage.addEventListener("click", e => {
+    if(swiped){ swiped = false; return; }   // 剛滑動完，這次點擊不視為「進入專案頁」
+    const c = e.target.closest(".hj-card");
+    if(c) location.hash = "#/project/" + encodeURIComponent(c.dataset.goto);
+  });
+  J.onKey = e => {
+    if(e.ctrlKey || e.metaKey || e.altKey) return;
+    if(e.key === "ArrowRight") homeStep(1, true);
+    else if(e.key === "ArrowLeft") homeStep(-1, true);
+    else if(e.key === "Enter"){
+      const c = document.activeElement;
+      if(c && c.classList && c.classList.contains("hj-card")) location.hash = "#/project/" + encodeURIComponent(c.dataset.goto);
     }
-  });
+  };
+  addEventListener("keydown", J.onKey);
 
-  const leftArrow = document.getElementById("homeArrowLeft");
-  const rightArrow = document.getElementById("homeArrowRight");
-  if(leftArrow) leftArrow.addEventListener("click", (e) => { e.stopPropagation(); navHomeSlide(-1); });
-  if(rightArrow) rightArrow.addEventListener("click", (e) => { e.stopPropagation(); navHomeSlide(1); });
+  /* 手機：手指左右滑動切換 */
+  let sx = 0, sy = 0, tracking = false;
+  hero.addEventListener("touchstart", e => {
+    if(e.touches.length !== 1) return;
+    tracking = true; swiped = false; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive:true });
+  hero.addEventListener("touchend", e => {
+    if(!tracking) return;
+    tracking = false;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if(Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)){ swiped = true; homeStep(dx > 0 ? -1 : 1, true); }
+  }, { passive:true });
 
-  /* 手機板：手指左右滑動切換輪播圖（取代箭頭按鈕，桌機用滑鼠點擊圖片本身不受影響） */
-  (function enableHeroSwipe(){
-    let startX = 0, startY = 0, tracking = false;
-    hero.addEventListener("touchstart", (e) => {
-      if(e.touches.length !== 1) return;
-      tracking = true;
-      heroSwiped = false;
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
-    }, { passive:true });
-    hero.addEventListener("touchend", (e) => {
-      if(!tracking) return;
-      tracking = false;
-      const endX = e.changedTouches[0].clientX;
-      const endY = e.changedTouches[0].clientY;
-      const diffX = endX - startX;
-      const diffY = endY - startY;
-      if(Math.abs(diffX) > 40 && Math.abs(diffX) > Math.abs(diffY)){
-        heroSwiped = true;
-        navHomeSlide(diffX > 0 ? -1 : 1);
-      }
-    }, { passive:true });
-  })();
-
-  startHomeSlideshow();
-}
-
-/* 手機板首頁：不再用自動輪播的幻燈片，改成像 RSHP 官網一樣，
-   直向排列約 5 個隨機案子的大圖卡片，讓使用者自由上下滑動瀏覽，
-   全部滑完後在最底部放 VIEW ALL PROJECTS 按鈕 */
-function renderLandingMobile(){
-  const picks = shuffleArray(PROJECTS.filter(p => p.cover)).slice(0, 5);
-  app.innerHTML = `
-    <div class="home-mobile-list">
-      ${picks.map(p => `
-        <article class="home-mobile-card" data-goto="${esc(p.id)}">
-          <div class="home-mobile-media">
-            ${mediaHtml(p.cover, p.title, { thumb: true })}
-            <div class="home-mobile-caption">
-              <h3 class="home-mobile-title">${esc(p.title)}</h3>
-            </div>
-          </div>
-        </article>
-      `).join("")}
-    </div>
-    <div class="home-view-all-wrap">
-      <a href="#/work" class="home-view-all-btn">VIEW ALL PROJECTS →</a>
-    </div>
-  `;
-
-  app.querySelectorAll("[data-goto]").forEach(el => {
-    el.addEventListener("click", () => { location.hash = "#/project/" + el.dataset.goto; });
-  });
+  homeGo(0, false, 1, 0);
 }
 
 function workRowHtml(p){
