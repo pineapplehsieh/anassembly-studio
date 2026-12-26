@@ -226,6 +226,42 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
   /* About 頁面手機板左右留白修正見下方 .about 區塊 */
 }
 
+/* ---------------- work index（列表檢視）：左邊編號清單，右邊跟著滑鼠換圖的大預覽 ----------------
+   字體沿用網站原本的：標題 var(--f-heading)、內文 var(--f-body)，沒有新增任何字體 */
+.idx{ display:grid; grid-template-columns:repeat(12,1fr); column-gap:40px; align-items:start; }
+.idx-list{ grid-column:1 / span 5; border-top:1px solid var(--line); }
+.idx-row{
+  display:grid; grid-template-columns:34px 1fr 48px; column-gap:12px; align-items:baseline;
+  padding:11px 2px; border-bottom:1px solid var(--line); cursor:pointer;
+  font-family:var(--f-heading); font-size:15px; line-height:1.35; transition:opacity .25s ease;
+}
+.idx-no, .idx-yr{ color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.idx-yr{ text-align:right; }
+.idx-ti{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.idx-thumb{ display:none; }
+@media (hover:hover){
+  .idx-list:hover .idx-row{ opacity:.32; }
+  .idx-list .idx-row:hover, .idx-list .idx-row:focus-visible{ opacity:1; }
+}
+.idx-view{ grid-column:6 / span 7; position:sticky; top:20px; }
+.idx-stage{
+  position:relative; width:100%; aspect-ratio:4/3; max-height:calc(100vh - 90px);
+  background:#efece5; overflow:hidden;
+}
+.idx-slot{ position:absolute; inset:0; opacity:0; transition:opacity .45s ease; }
+.idx-slot.cur{ opacity:1; }
+.idx-slot :is(img,video){ width:100%; height:100%; object-fit:cover; }
+.idx-cap{ display:flex; justify-content:space-between; gap:16px; padding-top:10px; font-size:13px; color:var(--muted); }
+.idx-cap-t{ font-family:var(--f-heading); font-size:14px; color:var(--ink); }
+@media (max-width:700px){
+  .idx{ display:block; }
+  .idx-view{ display:none; }
+  .idx-row{ grid-template-columns:76px 1fr 40px; align-items:center; padding:9px 0; column-gap:14px; }
+  .idx-no{ display:none; }
+  .idx-thumb{ display:block; width:76px; height:56px; overflow:hidden; background:#efece5; }
+  .idx-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; }
+}
+
 /* header */
 .site-header{ padding:36px 0 20px; }
 /* 手機橫放（高度很矮）：頁首縮小，首頁大圖剛好填滿一個畫面 */
@@ -1609,6 +1645,81 @@ function workRowHtml(p){
   `;
 }
 
+/* 列表檢視（索引版）：左邊編號清單、右邊大預覽。滑到哪一列，右邊就換成那個作品的封面。
+   預覽圖用到才建立（讀縮圖，走 AVIF／ThumbHash 同一套流程），閒置時再慢慢預載其餘的。
+   手機沒有滑鼠，預覽整個隱藏，每列改顯示一張小縮圖。 */
+let lastProjectId = null;
+function indexTitle(p){ return esc(String(p.title || "").replace(/\s*\n+\s*/g, "　")); }
+function renderIndexView(list){
+  const rows = list.map((p, i) => {
+    const th = p.cover ? mediaHtml(p.cover, "", { thumb: true, style: `object-position:${esc(p.coverPosition || "center")}` }) : "";
+    return `
+      <div class="idx-row" data-goto="${esc(p.id)}" tabindex="0">
+        <span class="idx-no">${String(i + 1).padStart(2, "0")}</span>
+        <span class="idx-thumb">${th}</span>
+        <span class="idx-ti">${indexTitle(p)}${PREVIEW_MODE && p.published === false ? '<span class="unpub-tag">未上架</span>' : ""}</span>
+        <span class="idx-yr">${esc(p.year)}</span>
+      </div>`;
+  }).join("");
+  return `
+    <div class="idx">
+      <div class="idx-list">${rows}</div>
+      <aside class="idx-view" aria-hidden="true">
+        <div class="idx-stage" id="idxStage"></div>
+        <div class="idx-cap"><span class="idx-cap-t" id="idxCapT"></span><span id="idxCapM"></span></div>
+      </aside>
+    </div>`;
+}
+function attachIndexEvents(list){
+  const stage = document.getElementById("idxStage");
+  if(!stage) return;
+  const capT = document.getElementById("idxCapT"), capM = document.getElementById("idxCapM");
+  const rows = [...app.querySelectorAll(".idx-row")];
+  const byId = new Map(list.map(p => [p.id, p]));
+  const slots = new Map();
+  const slotFor = id => {
+    let el = slots.get(id);
+    if(el) return el;
+    const p = byId.get(id);
+    el = document.createElement("div");
+    el.className = "idx-slot";
+    el.dataset.id = id;
+    el.innerHTML = p && p.cover ? mediaHtml(p.cover, p.title, { thumb: true, eager: true, style: `object-position:${esc(p.coverPosition || "center")}` }) : "";
+    stage.appendChild(el);
+    slots.set(id, el);
+    return el;
+  };
+  let cur = null;
+  const show = id => {
+    if(id === cur || !byId.has(id)) return;
+    cur = id;
+    const p = byId.get(id);
+    const el = slotFor(id);
+    slots.forEach((s, k) => s.classList.toggle("cur", k === id));
+    capT.textContent = String(p.title || "").split(/\n+/).pop();
+    capM.textContent = [p.category, p.year].filter(Boolean).join(" · ");
+  };
+  rows.forEach(r => {
+    r.addEventListener("mouseenter", () => show(r.dataset.goto));
+    r.addEventListener("focus", () => show(r.dataset.goto));
+    r.addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); location.hash = "#/project/" + r.dataset.goto; } });
+  });
+  // 預設：剛從哪個作品回來就顯示那個（返回時封面會接得上轉場），否則第一筆
+  show(byId.has(lastProjectId) ? lastProjectId : list[0].id);
+  // 閒置時把其餘的預覽圖慢慢準備好，滑過去才不會等
+  if(!window.matchMedia("(max-width:700px)").matches){
+    const queue = list.map(p => p.id);
+    const idle = window.requestIdleCallback || (fn => setTimeout(fn, 250));
+    const step = () => {
+      const id = queue.shift();
+      if(!id || !stage.isConnected) return;
+      slotFor(id);
+      idle(step);
+    };
+    idle(step);
+  }
+}
+
 function renderWork(){
   const list = filteredProjects().slice().sort((a, b) => {
     return parseInt(b.year, 10) - parseInt(a.year, 10) || a.title.localeCompare(b.title);
@@ -1620,7 +1731,7 @@ function renderWork(){
 
   const bodyHtml = currentViewMode === "matrix"
     ? renderMatrixView(list)
-    : (list.length ? `<div class="work-list">${list.map(workRowHtml).join("")}</div>` : `<div class="empty-state">No projects found.</div>`);
+    : (list.length ? renderIndexView(list) : `<div class="empty-state">No projects found.</div>`);
 
   app.innerHTML = `
     <div class="wrap work-wrap">
@@ -1639,6 +1750,7 @@ function renderWork(){
   `;
   attachFilterEvents();
   attachViewToggleEvents();
+  attachIndexEvents(list);
   app.querySelectorAll("[data-goto]").forEach(el => {
     el.addEventListener("click", () => { location.hash = "#/project/" + el.dataset.goto; });
   });
@@ -2011,6 +2123,7 @@ function articleSpecHtml(label, valueHtml){
 
 function renderProject(id){
   const p = PROJECTS.find(x => x.id === id);
+  lastProjectId = id;
   if(!p){ renderWork(); return; }
   const relatedPool = PROJECTS.filter(x => x.category === p.category && x.id !== p.id);
   const related = shuffleArray(relatedPool).slice(0,2);
@@ -2310,7 +2423,14 @@ function route(){
     if(!id) return null;
     for(const c of app.querySelectorAll("[data-goto]")){
       if(c.dataset.goto !== id || c.tagName === "A") continue;
-      const t = c.matches(".matrix-thumb") ? c : (c.querySelector(".card-thumb, .work-thumb") || c.querySelector("img, video"));
+      let t;
+      if(c.matches(".idx-row")){
+        // 桌機：封面在右側預覽；手機：用那一列的小縮圖
+        const slot = app.querySelector('.idx-slot.cur[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+        t = (slot && slot.offsetWidth) ? slot : c.querySelector(".idx-thumb");
+      } else {
+        t = c.matches(".matrix-thumb") ? c : (c.querySelector(".card-thumb, .work-thumb") || c.querySelector("img, video"));
+      }
       if(t) return t;
     }
     return null;
