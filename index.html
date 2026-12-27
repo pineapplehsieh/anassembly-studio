@@ -1370,7 +1370,9 @@ function homeBuild(J, p){
     if(!ok){ el.remove(); return null; }
     const pr = homeProbe(img);
     el.firstChild.style.setProperty("--r", (pr.w / pr.h).toFixed(4));
-    const white = pr.lum >= 110, uniform = pr.spread <= 12;
+    // 背景偏亮（亮度 90 以上）→ 白底頁面，否則黑底；背景均勻且是接近黑／白的才把邊緣羽化、色階推成純黑／純白，
+    // 中灰色背景（例如 Bay Corner）羽化或推色階都會失真，所以保持完整矩形放在白底上
+    const white = pr.lum >= 90, mid = pr.lum >= 60 && pr.lum <= 200, uniform = pr.spread <= 12 && !mid;
     el.classList.toggle("nomask", !uniform);
     const off = Math.abs(pr.lum - (white ? 255 : 0)) > 6;   // 照片底色跟頁面底色差得夠多才需要推色階
     if(uniform && off){
