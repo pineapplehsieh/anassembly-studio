@@ -13,10 +13,10 @@
 <script data-goatcounter="https://anassembly.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 <style>
 :root{
-  --paper:   #fbfaf8;
+  --paper:   #ffffff;
   --ink:     #201f1d;
   --muted:   #8a8781;
-  --line:    #eae7e1;
+  --line:    #e9e9e9;
   --accent:  #6b6355;
   --f-heading: 'Trebuchet MS', 'Yu Gothic', 'Meiryo', sans-serif;
   --f-body:    'Yu Gothic Light', 'Yu Gothic', 'Meiryo', sans-serif;
@@ -130,7 +130,7 @@ body.home.past .nav-links a:hover{ color:var(--ink); }
 }
 .work-row:hover{ background:rgba(245,223,77,0.28); } /* Pantone 13-0647 TCX — Illuminating */
 .work-year{ width:56px; flex-shrink:0; font-family:var(--f-heading); font-size:14px; color:var(--muted); }
-.work-thumb{ width:200px; aspect-ratio:4/3; flex-shrink:0; overflow:hidden; border-radius:4px; background:#efece5; }
+.work-thumb{ width:200px; aspect-ratio:4/3; flex-shrink:0; overflow:hidden; border-radius:4px; background:#f0f0f0; }
 .work-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; transition:transform .4s ease; }
 @media (hover:hover){ .work-row:hover .work-thumb :is(img,video){ transform:scale(1.04); } }
 .work-title-wrap{ flex:1; min-width:0; }
@@ -171,7 +171,7 @@ body.home.past .nav-links a:hover{ color:var(--ink); }
 .idx-view{ grid-column:6 / span 7; position:sticky; top:20px; }
 .idx-stage{
   position:relative; width:100%; aspect-ratio:4/3; max-height:calc(100vh - 90px);
-  background:#efece5; overflow:hidden;
+  background:#f0f0f0; overflow:hidden;
 }
 .idx-slot{ position:absolute; inset:0; opacity:0; transition:opacity .45s ease; }
 .idx-slot.cur{ opacity:1; }
@@ -181,7 +181,7 @@ body.home.past .nav-links a:hover{ color:var(--ink); }
   .idx-view{ display:none; }
   .idx-row{ grid-template-columns:76px 1fr 40px; align-items:center; padding:9px 0; column-gap:14px; }
   .idx-no{ display:none; }
-  .idx-thumb{ display:block; width:76px; height:56px; overflow:hidden; background:#efece5; }
+  .idx-thumb{ display:block; width:76px; height:56px; overflow:hidden; background:#f0f0f0; }
   .idx-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; }
 }
 
@@ -221,7 +221,7 @@ body.home.past .nav-links a:hover{ color:var(--ink); }
 .card{ cursor:pointer; }
 .card-thumb{
   aspect-ratio:4/3; width:100%; overflow:hidden;
-  border-radius:6px; margin-bottom:16px; background:#efece5;
+  border-radius:6px; margin-bottom:16px; background:#f0f0f0;
 }
 .card-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; transition:transform .4s ease; }
 /* ThumbHash 模糊縮影墊在圖片後面（圖片載入完成就由 JS 拿掉） */
@@ -235,7 +235,7 @@ img[data-th]{ background-size:cover; background-position:center; }
 @media (hover:hover){ .card:hover .card-thumb :is(img,video){ transform:scale(1.03); } }
 .placeholder{
   width:100%; height:100%; display:flex; align-items:center; justify-content:center;
-  color:var(--muted); font-size:13px; background:#efece5; text-align:center; padding:10px;
+  color:var(--muted); font-size:13px; background:#f0f0f0; text-align:center; padding:10px;
 }
 .card-title{ font-size:20px; margin-bottom:4px; }
 .card-meta{ color:var(--muted); font-size:13.5px; }
@@ -271,14 +271,14 @@ body.preview-mode{ padding-top:30px; }
 
 .detail-hero{
   aspect-ratio:16/9; width:100%; overflow:hidden; border-radius:8px;
-  background:#efece5; margin-bottom:44px;
+  background:#f0f0f0; margin-bottom:44px;
 }
 .detail-hero :is(img,video){ width:100%; height:100%; object-fit:cover; }
 
 /* 系列頁主視覺：正方形、置中、比原本稍微放大，並用 contain 讓整張封面完整顯示、不被裁切 */
 .series-hero{
   aspect-ratio:1/1; width:100%; max-width:640px; overflow:hidden; border-radius:8px;
-  background:#efece5; margin:0 auto 44px;
+  background:#f0f0f0; margin:0 auto 44px;
   display:flex; align-items:center; justify-content:center;
 }
 .series-hero :is(img,video){ width:100%; height:100%; object-fit:contain; }
@@ -305,7 +305,7 @@ body.preview-mode{ padding-top:30px; }
 .desc-collapsible.is-collapsed .desc-inner{ max-height:var(--desc-collapsed-h, 380px); overflow:hidden; }
 .desc-collapsible.is-collapsed .desc-inner::after{
   content:""; position:absolute; left:0; right:0; bottom:0; height:72px; pointer-events:none;
-  background:linear-gradient(to bottom, rgba(251,250,248,0), var(--paper) 88%);
+  background:linear-gradient(to bottom, rgba(255,255,255,0), var(--paper) 88%);
 }
 .desc-toggle{
   display:none; margin:2px 0 0; padding:4px 10px 4px 0; cursor:pointer;
@@ -374,7 +374,7 @@ body.preview-mode{ padding-top:30px; }
 /* 側欄內的系列小縮圖（取代原本頁面下方的大區塊，改移到 Credits 旁邊） */
 .side-series{ margin-top:10px; cursor:pointer; display:inline-block; }
 .side-series-thumb{
-  width:140px; height:140px; overflow:hidden; background:#efece5;
+  width:140px; height:140px; overflow:hidden; background:#f0f0f0;
   box-shadow:0 6px 18px rgba(32,31,29,0.18);
   transition:opacity .25s ease, transform .25s ease, box-shadow .25s ease;
 }
@@ -405,7 +405,7 @@ body.preview-mode{ padding-top:30px; }
 .series-thumb-trigger{
   aspect-ratio:1/1; width:100%;
   overflow:hidden; cursor:pointer;
-  background:#efece5;
+  background:#f0f0f0;
   box-shadow:0 6px 20px rgba(32,31,29,0.16);
   transition:opacity .25s ease, transform .25s ease, box-shadow .25s ease;
 }
@@ -431,7 +431,7 @@ body.preview-mode{ padding-top:30px; }
 }
 .series-pedigree-list .series-pedigree-item:first-child{ border-top:none; }
 .series-pedigree-item:not(.current):hover .series-pedigree-title{ color:var(--accent); }
-.series-pedigree-thumb{ width:104px; height:104px; flex:0 0 auto; overflow:hidden; background:#efece5; }
+.series-pedigree-thumb{ width:104px; height:104px; flex:0 0 auto; overflow:hidden; background:#f0f0f0; }
 .series-pedigree-thumb :is(img,video){ width:100%; height:100%; object-fit:cover; display:block; }
 .series-pedigree-part{ font-family:var(--f-heading); font-size:12.5px; color:var(--muted); letter-spacing:0.05em; margin-bottom:5px; }
 .series-pedigree-title{ font-size:18px; line-height:1.35; color:var(--ink); transition:color .2s ease; }
@@ -767,7 +767,7 @@ body.preview-mode{ padding-top:30px; }
 .book-card{ }
 .book-cover{
   aspect-ratio:2/3; width:100%; overflow:hidden;
-  border-radius:4px; margin-bottom:14px; background:#efece5;
+  border-radius:4px; margin-bottom:14px; background:#f0f0f0;
   box-shadow:0 1px 2px rgba(32,31,29,0.08);
 }
 .book-cover :is(img,video){ width:100%; height:100%; object-fit:cover; transition:opacity .25s ease; }
@@ -1256,12 +1256,12 @@ const homeHex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0"
    差距小代表背景很均勻（可以把照片邊緣羽化融進頁面），差距大代表是真實場景（照片保持完整矩形）。 */
 function homeProbe(img){
   const w0 = img.naturalWidth, h0 = img.naturalHeight;
-  const out = { rgb:[251, 250, 248], spread:99, lum:250, w:w0 || 4, h:h0 || 3 };
+  const out = { rgb:[255, 255, 255], spread:99, lum:255, w:w0 || 4, h:h0 || 3 };
   try{
     const k = Math.min(1, 120 / w0), W = Math.max(8, Math.round(w0 * k)), H = Math.max(8, Math.round(h0 * k));
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const x = cv.getContext("2d", { willReadFrequently:true });
-    x.fillStyle = "#fbfaf8"; x.fillRect(0, 0, W, H);   // 透明 PNG：先墊一層紙色
+    x.fillStyle = "#ffffff"; x.fillRect(0, 0, W, H);   // 透明 PNG：先墊一層紙色
     x.drawImage(img, 0, 0, W, H);
     const p = Math.max(3, Math.round(Math.min(W, H) * 0.03));
     const per = [[0, 0], [W - p, 0], [0, H - p], [W - p, H - p]].map(([cx, cy]) => {
