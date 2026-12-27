@@ -1314,10 +1314,6 @@ function homeMeta(p){
   const loc = String(p.location || "").trim();
   return [p.category, p.year, /^(non|none|n\/a|-)?$/i.test(loc) ? "" : loc].filter(Boolean).join(" · ");
 }
-function relLum(c){
-  const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
-}
 const homeHex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
 /* 取樣：四個角落各取一小塊的平均色當作照片的「背景色」；spread 是四塊之間的最大差距，
    差距小代表背景很均勻（可以把照片邊緣羽化融進頁面），差距大代表是真實場景（照片保持完整矩形）。 */
@@ -1344,13 +1340,17 @@ function homeProbe(img){
   }catch(e){ /* 取樣失敗（例如跨網域圖片）：用紙色底、保持完整矩形 */ }
   return out;
 }
-/* 頁面底色與文字色：近黑的底一律用純黑；文字在深色與淺色之間選對比比較高的那個 */
-function homeColors(pr){
-  const bg = pr.lum < 30 ? [0, 0, 0] : pr.rgb, L = relLum(bg);
-  const light = [243, 241, 236], ink = [32, 31, 29];
-  const useLight = (relLum(light) + 0.05) / (L + 0.05) > (L + 0.05) / (relLum(ink) + 0.05);
-  const fg = useLight ? light : ink;
+/* 頁面底色只有兩種：純白或純黑。照片背景偏亮（中灰、淺灰）→ 白；偏暗（深灰、深藍、深棕）→ 黑 */
+function homeColors(white){
+  const bg = white ? [255, 255, 255] : [0, 0, 0], fg = white ? [32, 31, 29] : [243, 241, 236];
   return { bg:homeHex(bg), fg:homeHex(fg), dim:homeHex(fg.map((v, i) => v * 0.7 + bg[i] * 0.3)) };
+}
+/* 背景均勻的照片（背景色本身就是頁面的一部分）：把照片自己的底色「色階」推成純黑／純白，
+   例如深灰 #2b2b2b 的照片放在黑底頁面上，不會露出一塊灰色方塊；物件本身的亮部不動。 */
+function homeLevels(id, rgb, white){
+  const f = v => (white ? [1 / Math.max(0.4, v / 255 * 0.96), 0] : (() => { const t = Math.min(0.6, v / 255 * 1.06); return [1 / (1 - t), -t / (1 - t)]; })());
+  const fn = ["R", "G", "B"].map((c, k) => { const [sl, ic] = f(rgb[k]); return `<feFunc${c} type="linear" slope="${sl.toFixed(4)}" intercept="${ic.toFixed(4)}"/>`; }).join("");
+  return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="${id}" color-interpolation-filters="sRGB"><feComponentTransfer>${fn}</feComponentTransfer></filter></svg>`;
 }
 function homeBuild(J, p){
   if(J.slides.has(p.id)) return J.slides.get(p.id);
@@ -1370,9 +1370,16 @@ function homeBuild(J, p){
     if(!ok){ el.remove(); return null; }
     const pr = homeProbe(img);
     el.firstChild.style.setProperty("--r", (pr.w / pr.h).toFixed(4));
-    el.classList.toggle("nomask", pr.spread > 12);
-    el.classList.toggle("dark", pr.lum < 60);
-    return { el, c:homeColors(pr) };
+    const white = pr.lum >= 110, uniform = pr.spread <= 12;
+    el.classList.toggle("nomask", !uniform);
+    const off = Math.abs(pr.lum - (white ? 255 : 0)) > 6;   // 照片底色跟頁面底色差得夠多才需要推色階
+    if(uniform && off){
+      const fid = "hjlv-" + String(p.id).replace(/[^\w-]/g, "");
+      el.insertAdjacentHTML("beforeend", homeLevels(fid, pr.rgb, white));
+      img.style.filter = "url(#" + fid + ")";
+    }
+    el.classList.toggle("dark", !white && pr.lum < 30 && !(uniform && off));
+    return { el, c:homeColors(white) };
   });
   J.slides.set(p.id, prom);
   return prom;
