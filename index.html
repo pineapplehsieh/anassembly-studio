@@ -60,17 +60,40 @@ a:focus-visible, button:focus-visible{ outline:2px solid var(--accent); outline-
    整頁就是一片色場：底色取自這張封面照片自己的背景（黑底模型 = 純黑、白底線稿 = 純白），
    照片看起來直接浮在頁面上，沒有邊框。換下一張時整頁底色緩緩變換，文字顏色跟著換。
    字體沿用網站原本的，沒有新增任何字體。 */
+body.home{ overflow:hidden; }
+body.home .site-footer{ display:none; }
 body.home .site-header{ position:fixed; top:0; left:0; right:0; z-index:20; color:var(--hfg, var(--ink)); transition:color 1.3s ease, background .3s ease; }
 body.home .nav-links{ color:var(--hdim, var(--muted)); transition:color 1.3s ease; }
 body.home .nav-links a:hover{ color:var(--hfg, var(--ink)); }
-/* 捲過封面、進到下面的目錄之後，頁首換成網站原本的紙色底與墨色字 */
+/* 切到目錄那一頁之後，頁首換成網站原本的紙色底與墨色字 */
 body.home.past .site-header{ color:var(--ink); background:var(--paper); transition:color .3s ease, background .3s ease; }
 body.home.past .nav-links{ color:var(--muted); transition:color .3s ease; }
 body.home.past .nav-links a:hover{ color:var(--ink); }
-.hj{ position:relative; height:100vh; height:100svh; overflow:hidden; background:var(--hbg, var(--paper)); transition:background 1.3s ease; }
-.hx{ padding-top:110px; padding-bottom:90px; }
-.hx .idx-view{ top:110px; }
-.hx .idx-stage{ max-height:calc(100vh - 140px); }
+/* 兩頁（封面、目錄）上下疊在一起，整個畫面固定不捲動，用動畫在兩頁之間滑動 */
+.pg{ position:relative; height:100vh; height:100svh; overflow:hidden; }
+.pg-track{ height:200%; transition:transform .95s cubic-bezier(.7,0,.2,1); will-change:transform; }
+.pg-track.no-anim{ transition:none; }
+.pg.is-idx .pg-track{ transform:translateY(-50%); }
+.hj{ position:relative; height:50%; overflow:hidden; background:var(--hbg, var(--paper)); transition:background 1.3s ease; }
+.hx{ --hxt:110px; height:50%; padding-top:var(--hxt); padding-bottom:40px; overflow:hidden; }
+.hx .idx{ height:100%; }
+.hx .idx-view{ position:relative; top:auto; }
+.hx .idx-stage{ max-height:calc(100vh - var(--hxt) - 40px); max-height:calc(100svh - var(--hxt) - 40px); }
+/* 目錄清單像滾筒：只有滑鼠在清單上，滾輪才會轉動它；上下兩端淡出，沒有盡頭 */
+.hx .idx-roll{
+  position:relative; overflow:hidden; border-top:0; touch-action:none; cursor:grab;
+  height:calc(100vh - var(--hxt) - 40px); height:calc(100svh - var(--hxt) - 40px);
+  -webkit-mask-image:linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent);
+  mask-image:linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent);
+}
+.hx .idx-roll:active{ cursor:grabbing; }
+.idx-track{ will-change:transform; }
+@media (hover:hover){
+  .hx .idx-roll:hover .idx-row{ opacity:1; }
+  .hx .idx-roll.has-hot .idx-row{ opacity:.32; }
+  .hx .idx-roll .idx-row.is-hot{ opacity:1; }
+}
+@media (max-width:700px){ .hx{ --hxt:130px; } }
 .hj-stage{ position:absolute; inset:0; }
 .hj-slide{
   position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
@@ -1343,7 +1366,7 @@ function homeGo(i, manual, dir, tries){
     clearTimeout(J.timer);
     const tick = () => {
       if(homeJ !== J) return;
-      if(document.body.classList.contains("past")) J.timer = setTimeout(tick, 1500);   // 已經捲到目錄：先不換封面
+      if(J.page === 1) J.timer = setTimeout(tick, 1500);   // 人在目錄那一頁：先不換封面
       else homeStep(1, false);
     };
     J.timer = setTimeout(tick, HOME_DUR + (manual ? 3000 : 0));
@@ -1366,7 +1389,10 @@ function stopHomeSlideshow(){
   homeJ = null;
   clearTimeout(J.timer);
   removeEventListener("keydown", J.onKey);
-  removeEventListener("scroll", J.onScroll);
+  removeEventListener("wheel", J.onWheel);
+  removeEventListener("resize", J.onResize);
+  clearTimeout(J.pastT);
+  if(J.roll) J.roll.stop();
 }
 
 function filteredProjects(){
@@ -1390,43 +1416,150 @@ function cardHtml(p){
 function sortedForIndex(list){
   return list.slice().sort((a, b) => parseInt(b.year, 10) - parseInt(a.year, 10) || a.title.localeCompare(b.title));
 }
+let idxDragged = false;   // 剛拖曳過滾筒，這次點擊不算「點進作品」
 function bindIndexRows(list){
-  attachIndexEvents(list);
-  app.querySelectorAll(".idx-row").forEach(el => {
-    el.addEventListener("click", () => { location.hash = "#/project/" + el.dataset.goto; });
+  const api = attachIndexEvents(list);
+  const listEl = app.querySelector(".idx-list");
+  if(listEl) listEl.addEventListener("click", e => {
+    const r = e.target.closest(".idx-row");
+    if(!r || idxDragged) return;
+    location.hash = "#/project/" + r.dataset.goto;
   });
+  return api;
 }
 
-/* 首頁 = 封面（滿版輪播）＋ 往下捲就接上目錄，是同一頁連續的捲動。
-   #/work 也是這一頁，只是一進來就已經捲到目錄的位置（作品內頁的「Back to work」會回到這裡）。 */
+/* 目錄「滾筒」：同一份清單複製好幾份首尾相接，用 transform 平移並一直繞圈，所以永遠沒有盡頭，
+   滑到最下面接上來的就是第一筆。滾輪、拖曳（手機手指）、方向鍵都能轉；放開後帶一點慣性。 */
+function startIndexRoll(roll, track, n, rowsHtml, show){
+  let H = 0, off = 0, target = 0, raf = 0, hot = null, mx = -1, my = -1, inside = false;
+  const rowEls = () => track.children;
+  const measure = () => {
+    const need = Math.max(3, Math.ceil(roll.clientHeight / Math.max(1, H || 300)) + 2);
+    if(track.children.length < n * need) track.insertAdjacentHTML("beforeend", rowsHtml.repeat(Math.ceil(need - track.children.length / n)));
+    const r = rowEls();
+    if(r.length >= 2 * n) H = r[n].offsetTop - r[0].offsetTop;
+  };
+  const render = () => { track.style.transform = "translate3d(0," + (-(H + off)).toFixed(2) + "px,0)"; };
+  const wrap = () => { if(H <= 0) return; while(off >= H){ off -= H; target -= H; } while(off < 0){ off += H; target += H; } };
+  const updateHot = () => {
+    let r = null;
+    if(inside && mx >= 0){ const el = document.elementFromPoint(mx, my); r = el && el.closest ? el.closest(".idx-row") : null; if(r && !roll.contains(r)) r = null; }
+    if(r === hot) return;
+    if(hot) hot.classList.remove("is-hot");
+    hot = r;
+    roll.classList.toggle("has-hot", !!r);
+    if(r){ r.classList.add("is-hot"); show(r.dataset.goto); }
+  };
+  const tick = () => {
+    raf = 0;
+    const d = target - off;
+    off = Math.abs(d) < 0.2 ? target : off + d * 0.14;
+    wrap(); render(); updateHot();
+    if(off !== target) raf = requestAnimationFrame(tick);
+  };
+  const nudge = dy => { target += dy; if(!raf) raf = requestAnimationFrame(tick); };
+  // 拖曳（滑鼠與手指）
+  let down = false, moved = 0, lastY = 0, lastT = 0, vel = 0, captured = false;
+  roll.addEventListener("pointerdown", e => {
+    if(e.pointerType === "mouse" && e.button !== 0) return;
+    down = true; moved = 0; captured = false; idxDragged = false; vel = 0;
+    lastY = e.clientY; lastT = performance.now(); target = off;
+  });
+  roll.addEventListener("pointermove", e => {
+    if(e.pointerType === "mouse"){ mx = e.clientX; my = e.clientY; inside = true; if(!raf) updateHot(); }
+    if(!down) return;
+    const dy = e.clientY - lastY, now = performance.now();
+    moved += Math.abs(dy);
+    if(moved > 6){
+      if(!captured){ captured = true; idxDragged = true; try{ roll.setPointerCapture(e.pointerId); }catch(_){} }
+      off -= dy; target = off; wrap(); render();
+      vel = dy / Math.max(1, now - lastT);
+    }
+    lastY = e.clientY; lastT = now;
+  });
+  const up = e => {
+    if(!down) return;
+    down = false;
+    if(captured){ try{ roll.releasePointerCapture(e.pointerId); }catch(_){} nudge(-vel * 220); }
+  };
+  roll.addEventListener("pointerup", up);
+  roll.addEventListener("pointercancel", up);
+  roll.addEventListener("pointerleave", e => { if(e.pointerType === "mouse"){ inside = false; if(!raf) updateHot(); } });
+  measure(); measure(); wrap(); render();
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measure(); wrap(); render(); });
+  return { nudge, measure: () => { measure(); wrap(); render(); }, rowH: () => (H / n) || 44, stop: () => { if(raf) cancelAnimationFrame(raf); raf = 0; } };
+}
+
+/* 首頁 = 兩頁疊在一起：第一頁是封面（滿版輪播），第二頁是目錄。畫面本身不捲動：
+   在封面往下滾一下，就用動畫滑到目錄；在目錄只有「用力往上滾」（或按 Esc／點名字）才會回到封面。
+   目錄頁裡只有滑鼠在清單上，滾輪才會轉動清單（滾筒、無盡頭）。
+   #/work 也是這一頁，只是一進來就停在目錄（作品內頁的「Back to work」會回到這裡）。 */
+function homePage(to, instant){
+  const J = homeJ;
+  if(!J || J.page === to) return;
+  J.page = to;
+  const track = document.getElementById("pgTrack"), pg = document.getElementById("pg");
+  if(instant) track.classList.add("no-anim");
+  pg.classList.toggle("is-idx", to === 1);
+  if(instant){ void track.offsetHeight; track.classList.remove("no-anim"); }
+  clearTimeout(J.pastT);
+  const setPast = () => document.body.classList.toggle("past", to === 1);
+  if(to === 1 && !instant) J.pastT = setTimeout(setPast, 380); else setPast();
+  J.acc = 0;
+  if(!instant){
+    J.lock = performance.now() + 1000; J.needGap = true;   // 動畫期間，以及觸控板的慣性尾巴，都不再觸發動作
+    const h = to ? "#/work" : "#/";
+    try{ history.replaceState(null, "", h); prevRouteHash = h; }catch(_){}
+  }
+  if(to === 1 && J.roll) J.roll.measure();
+}
+
 function renderLanding(toIndex){
   const pool = PROJECTS.filter(p => p.cover && !isVideoSrc(p.cover));
   const list = sortedForIndex(PROJECTS);
-  const hero = pool.length ? `
-    <div class="hj" id="homeHero">
-      <div class="hj-stage" id="hjStage"></div>
-      <div class="hj-foot wrap">
-        <div class="hj-cap"><b id="hjName"></b><span id="hjMeta"></span></div>
-        <div class="hj-rt"><div class="hj-dots" id="hjDots"></div><a href="#/work" class="hj-all" id="hjAll">All projects ↓</a></div>
+  if(!pool.length){   // 沒有任何封面：只顯示目錄，不做封面
+    app.innerHTML = `<div class="wrap work-wrap"><section class="grid-section">${list.length ? renderIndexView(list) : `<div class="empty-state">No projects found.</div>`}</section></div>`;
+    if(list.length) bindIndexRows(list);
+    return;
+  }
+  document.body.classList.add("home");
+  app.innerHTML = `
+    <div class="pg" id="pg"><div class="pg-track" id="pgTrack">
+      <div class="hj" id="homeHero">
+        <div class="hj-stage" id="hjStage"></div>
+        <div class="hj-foot wrap">
+          <div class="hj-cap"><b id="hjName"></b><span id="hjMeta"></span></div>
+          <div class="hj-rt"><div class="hj-dots" id="hjDots"></div><a href="#/work" class="hj-all" id="hjAll">All projects ↓</a></div>
+        </div>
       </div>
-    </div>` : "";
-  if(pool.length) document.body.classList.add("home");
-  app.innerHTML = hero + `
-    <section class="hx wrap work-wrap" id="homeIndex">
-      ${list.length ? renderIndexView(list) : `<div class="empty-state">No projects found.</div>`}
-    </section>`;
-  if(list.length) bindIndexRows(list);
-  if(!pool.length) return;
+      <section class="hx wrap work-wrap" id="homeIndex">
+        ${list.length ? renderIndexView(list) : `<div class="empty-state">No projects found.</div>`}
+      </section>
+    </div></div>`;
 
-  const hero_ = document.getElementById("homeHero");
+  const hero = document.getElementById("homeHero");
   const order = homeOrder(pool, lastHomeFirst);
   lastHomeFirst = order[0].id;
   const J = homeJ = {
     pool, order, cur:-1, want:-1, timer:0, slides:new Map(),
     stage:document.getElementById("hjStage"),
     name:document.getElementById("hjName"), meta:document.getElementById("hjMeta"),
-    dots:[], onKey:null, onScroll:null
+    dots:[], onKey:null, onWheel:null, onResize:null, roll:null,
+    page:0, lock:0, needGap:false, lastWheel:0, acc:0, pastT:0
   };
+
+  // 目錄：把清單變成滾筒
+  const listEl = document.querySelector("#homeIndex .idx-list");
+  if(listEl && list.length){
+    const rowsHtml = listEl.innerHTML;
+    listEl.classList.add("idx-roll");
+    listEl.innerHTML = '<div class="idx-track" id="idxTrack"></div>';
+    const track = document.getElementById("idxTrack");
+    track.innerHTML = rowsHtml.repeat(3);
+    const api = bindIndexRows(list);
+    J.roll = startIndexRoll(listEl, track, list.length, rowsHtml, api.show || (() => {}));
+  }
+
   const dotsEl = document.getElementById("hjDots");
   order.forEach((p, k) => {
     const b = document.createElement("button");
@@ -1434,15 +1567,7 @@ function renderLanding(toIndex){
     b.addEventListener("click", () => homeGo(k, true, 1, 0));
     dotsEl.appendChild(b); J.dots.push(b);
   });
-
-  const indexEl = document.getElementById("homeIndex");
-  document.getElementById("hjAll").addEventListener("click", e => {
-    e.preventDefault();
-    indexEl.scrollIntoView({ behavior:"smooth", block:"start" });
-  });
-  // 捲過封面之後，頁首換成紙色底
-  J.onScroll = () => document.body.classList.toggle("past", scrollY > innerHeight - 100);
-  addEventListener("scroll", J.onScroll, { passive:true });
+  document.getElementById("hjAll").addEventListener("click", e => { e.preventDefault(); homePage(1); });
 
   let swiped = false;
   J.stage.addEventListener("click", e => {
@@ -1450,33 +1575,69 @@ function renderLanding(toIndex){
     const c = e.target.closest(".hj-card");
     if(c) location.hash = "#/project/" + encodeURIComponent(c.dataset.goto);
   });
+
+  /* 滾輪：封面往下滾一下 → 目錄；目錄只有在清單上才轉清單，其他地方用力往上滾才回封面 */
+  J.onWheel = e => {
+    if(e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // 縮放、橫向捲動不處理
+    e.preventDefault();
+    const now = performance.now(), gap = now - J.lastWheel;
+    J.lastWheel = now;
+    if(now < J.lock) return;
+    if(J.needGap){ if(gap > 140) J.needGap = false; else return; }
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+    if(J.page === 0){
+      if(dy <= 0){ J.acc = 0; return; }
+      J.acc = gap > 200 ? dy : J.acc + dy;
+      if(J.acc > 30) homePage(1);
+      return;
+    }
+    if(e.target.closest && e.target.closest(".idx-roll")){ if(J.roll) J.roll.nudge(dy); return; }
+    if(dy >= 0){ J.acc = 0; return; }
+    J.acc = gap > 250 ? dy : J.acc + dy;
+    if(J.acc < -240) homePage(0);
+  };
+  addEventListener("wheel", J.onWheel, { passive:false });
+  J.onResize = () => { if(J.roll) J.roll.measure(); };
+  addEventListener("resize", J.onResize);
+
   J.onKey = e => {
-    if(e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains("past")) return;
-    if(e.key === "ArrowRight") homeStep(1, true);
-    else if(e.key === "ArrowLeft") homeStep(-1, true);
-    else if(e.key === "Enter"){
-      const c = document.activeElement;
-      if(c && c.classList && c.classList.contains("hj-card")) location.hash = "#/project/" + encodeURIComponent(c.dataset.goto);
+    if(e.ctrlKey || e.metaKey || e.altKey) return;
+    const free = !document.activeElement || document.activeElement === document.body;
+    if(J.page === 0){
+      if(e.key === "ArrowRight") homeStep(1, true);
+      else if(e.key === "ArrowLeft") homeStep(-1, true);
+      else if(e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && free)){ e.preventDefault(); homePage(1); }
+      else if(e.key === "Enter"){
+        const c = document.activeElement;
+        if(c && c.classList && c.classList.contains("hj-card")) location.hash = "#/project/" + encodeURIComponent(c.dataset.goto);
+      }
+    }else{
+      if(e.key === "Escape" || e.key === "PageUp" || e.key === "Home"){ e.preventDefault(); homePage(0); }
+      else if((e.key === "ArrowDown" || e.key === "ArrowUp") && J.roll){ e.preventDefault(); J.roll.nudge((e.key === "ArrowDown" ? 1 : -1) * J.roll.rowH() * 3); }
     }
   };
   addEventListener("keydown", J.onKey);
 
-  /* 手機：手指左右滑動切換（只認橫向，上下滑照常捲動頁面） */
+  /* 手機：封面左右滑 = 換封面、往上滑 = 進目錄；目錄清單以外的地方往下滑 = 回封面 */
   let sx = 0, sy = 0, tracking = false;
-  hero_.addEventListener("touchstart", e => {
+  hero.addEventListener("touchstart", e => {
     if(e.touches.length !== 1) return;
     tracking = true; swiped = false; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
   }, { passive:true });
-  hero_.addEventListener("touchend", e => {
+  hero.addEventListener("touchend", e => {
     if(!tracking) return;
     tracking = false;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
     if(Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)){ swiped = true; homeStep(dx > 0 ? -1 : 1, true); }
+    else if(dy < -50 && Math.abs(dy) > Math.abs(dx)){ swiped = true; homePage(1); }
   }, { passive:true });
+  const hx = document.getElementById("homeIndex");
+  let ty = 0, tOk = false;
+  hx.addEventListener("touchstart", e => { tOk = e.touches.length === 1 && !e.target.closest(".idx-roll"); ty = e.touches[0].clientY; }, { passive:true });
+  hx.addEventListener("touchend", e => { if(tOk && e.changedTouches[0].clientY - ty > 80) homePage(0); tOk = false; }, { passive:true });
 
   homeGo(0, false, 1, 0);
-  if(toIndex) scrollTo(0, hero_.offsetHeight);
-  J.onScroll();
+  if(toIndex) homePage(1, true);
 }
 
 function workRowHtml(p){
@@ -1521,8 +1682,7 @@ function renderIndexView(list){
 }
 function attachIndexEvents(list){
   const stage = document.getElementById("idxStage");
-  if(!stage) return;
-  const rows = [...app.querySelectorAll(".idx-row")];
+  if(!stage) return {};
   const byId = new Map(list.map(p => [p.id, p]));
   const slots = new Map();
   const slotFor = id => {
@@ -1545,11 +1705,11 @@ function attachIndexEvents(list){
     const el = slotFor(id);
     slots.forEach((s, k) => s.classList.toggle("cur", k === id));
   };
-  rows.forEach(r => {
-    r.addEventListener("mouseenter", () => show(r.dataset.goto));
-    r.addEventListener("focus", () => show(r.dataset.goto));
-    r.addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); location.hash = "#/project/" + r.dataset.goto; } });
-  });
+  const listEl = app.querySelector(".idx-list");
+  const rowOf = e => e.target.closest && e.target.closest(".idx-row");
+  listEl.addEventListener("mouseover", e => { const r = rowOf(e); if(r) show(r.dataset.goto); });
+  listEl.addEventListener("focusin", e => { const r = rowOf(e); if(r) show(r.dataset.goto); });
+  listEl.addEventListener("keydown", e => { const r = rowOf(e); if(r && e.key === "Enter"){ e.preventDefault(); location.hash = "#/project/" + r.dataset.goto; } });
   // 預設：剛從哪個作品回來就顯示那個（返回時封面會接得上轉場），否則第一筆
   show(byId.has(lastProjectId) ? lastProjectId : list[0].id);
   // 閒置時把其餘的預覽圖慢慢準備好，滑過去才不會等
@@ -1564,6 +1724,7 @@ function attachIndexEvents(list){
     };
     idle(step);
   }
+  return { show };
 }
 
 /* 依類別／年份篩選的目錄頁（從作品內頁的類別、年份連結進來）：只有標題與回到全部的連結 */
@@ -2253,7 +2414,8 @@ function route(){
       if(c.matches(".idx-row")){
         // 桌機：封面在右側預覽；手機：用那一列的小縮圖
         const slot = app.querySelector('.idx-slot.cur[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
-        t = (slot && slot.offsetWidth) ? slot : c.querySelector(".idx-thumb");
+        if(slot && slot.offsetWidth) t = slot;
+        else { const r = c.getBoundingClientRect(); if(r.bottom < 0 || r.top > innerHeight) continue; t = c.querySelector(".idx-thumb"); }
       } else {
         t = c.matches(".matrix-thumb") ? c : (c.querySelector(".card-thumb, .work-thumb") || c.querySelector("img, video"));
       }
@@ -3070,6 +3232,13 @@ function setupPreviewMode(){
   // 告訴後台：我準備好了，可以把草稿送過來
   if(window.parent && window.parent !== window) window.parent.postMessage({ type: "preview-ready" }, location.origin);
 }
+
+/* 在首頁時，點左上角的名字 = 回到封面那一頁（不重新載入）；在其他頁照常回首頁 */
+document.querySelector(".site-title").addEventListener("click", e => {
+  if(!homeJ) return;
+  e.preventDefault();
+  homePage(0);
+});
 
 app.innerHTML = `<div class="wrap" style="padding:140px 0; text-align:center; color:var(--muted);">Loading…</div>`;
 loadContent().then(() => {
